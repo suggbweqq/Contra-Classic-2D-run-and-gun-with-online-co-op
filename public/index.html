@@ -9,7 +9,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>CONTRA CLASSIC — Run &amp; Gun Online Co-op</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23070b16'/%3E%3Crect x='2' y='5' width='12' height='6' fill='%23ffe36a'/%3E%3Crect x='4' y='7' width='8' height='2' fill='%23e33b2e'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/jpeg" href="/img/logo.jpg">
+  <link rel="apple-touch-icon" href="/img/logo.jpg">
+  <meta property="og:title" content="CONTRA CLASSIC — 2D Run &amp; Gun with Online Co-op">
+  <meta property="og:image" content="/img/logo.jpg">
   <link rel="preload" href="/vendor/PressStart2P-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/css/style.css">
   <script src="/config.js"></script>
@@ -21,6 +24,7 @@
     <!-- ============================== TOP BAR ============================== -->
     <header id="topbar">
       <div class="brand" aria-hidden="true">
+        <img class="brand-logo" src="/img/logo.jpg" alt="">
         <span class="brand-contra">CONTRA</span><span class="brand-classic">CLASSIC</span>
       </div>
       <div class="top-right">
@@ -45,8 +49,8 @@
             <!-- ---------------------------- TITLE ---------------------------- -->
             <section id="scr-title" class="screen active" aria-label="Main menu">
               <div class="logo">
-                <div class="logo-contra">CONTRA</div>
-                <div class="logo-classic">CLASSIC</div>
+                <img class="logo-img" src="/img/logo.jpg" alt="CONTRA CLASSIC — 2D Run and Gun with Online Co-op">
+                <span class="sr-only">CONTRA CLASSIC</span>
               </div>
               <div id="title-selection" class="selection-bar" aria-live="polite">
                 <span id="title-stage-pill" class="sel-pill">1-1 JUNGLE</span>

@@ -77,6 +77,8 @@ function main() {
     '  Referrer-Policy: strict-origin-when-cross-origin',
     '/vendor/*',
     '  Cache-Control: public, max-age=604800',
+    '/img/*',
+    '  Cache-Control: public, max-age=604800',
     '/shared/*',
     '  Cache-Control: public, max-age=3600',
     '/js/*',
