@@ -1,0 +1,29 @@
+{
+  "name": "contra-classic-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Contra Classic - an original-asset, browser-based 2D run-and-gun with authoritative online co-op multiplayer",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "build:frontend": "node scripts/build-frontend.js",
+    "test": "node tests/integration.test.js && node tests/simulation.test.js && node tests/client.test.js",
+    "test:integration": "node tests/integration.test.js",
+    "test:simulation": "node tests/simulation.test.js",
+    "test:client": "node tests/client.test.js"
+  },
+  "dependencies": {
+    "compression": "^1.8.2",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0",
+    "socket.io-client": "^4.8.1"
+  }
+}

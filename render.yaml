@@ -1,0 +1,54 @@
+# Render Blueprint — deploys the authoritative game server + the static frontend.
+# In Render: New + > Blueprint > point at this repository.
+#
+# If you rename either service, update the other:
+#   - contra-classic-server  = Node web service (Express + Socket.IO, authoritative 60 Hz sim)
+#   - contra-classic-web     = static site (built into ./dist)
+# The static site build injects BACKEND_URL into dist/config.js so players never
+# have to type or configure a backend address.
+
+services:
+  - type: web
+    name: contra-classic-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 20.11.1
+      # "*" allows any frontend origin (required for quick-match across domains).
+      # For a locked-down deployment set this to your static site origin, e.g.
+      # https://contra-classic-web.onrender.com
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: MAX_ROOMS
+        value: "500"
+
+  - type: web
+    name: contra-classic-web
+    runtime: static
+    plan: free
+    buildCommand: npm ci && npm run build:frontend
+    staticPublishPath: ./dist
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 20.11.1
+      # Injected into dist/config.js at build time. Leave as the default backend
+      # URL, or replace with your own web service URL if you renamed it.
+      - key: BACKEND_URL
+        value: https://contra-classic-server.onrender.com
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

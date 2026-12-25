@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#070b16">
+  <meta name="description" content="CONTRA CLASSIC — an original-asset, 8-stage run-and-gun with real-time online co-op. Play solo or with a friend in the browser.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>CONTRA CLASSIC — Run &amp; Gun Online Co-op</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23070b16'/%3E%3Crect x='2' y='5' width='12' height='6' fill='%23ffe36a'/%3E%3Crect x='4' y='7' width='8' height='2' fill='%23e33b2e'/%3E%3C/svg%3E">
+  <link rel="preload" href="/vendor/PressStart2P-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/config.js"></script>
+  <script src="/vendor/socket.io.min.js" defer></script>
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body data-screen="boot" class="crt-on">
+  <div id="app">
+    <!-- ============================== TOP BAR ============================== -->
+    <header id="topbar">
+      <div class="brand" aria-hidden="true">
+        <span class="brand-contra">CONTRA</span><span class="brand-classic">CLASSIC</span>
+      </div>
+      <div class="top-right">
+        <span id="ping-badge" class="ping-badge" title="Connection latency"></span>
+        <button id="btn-game-pause" class="btn small topbtn" type="button" title="Pause / mission menu" aria-label="Pause or mission menu">II</button>
+        <button id="conn-status" class="status searching" type="button" title="Server connection — tap to retry">
+          <span class="status-dot"></span><span id="conn-text">CONNECTING...</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ============================== PLAY AREA ============================== -->
+    <main id="play-area">
+      <!-- LEFT DOCK: virtual joystick + crouch, OUTSIDE the canvas -->
+      <aside id="dock-left" class="dock" aria-label="Movement touch controls">
+        <div id="joystick" class="joystick" aria-label="Virtual joystick">
+          <div class="joy-ring"></div>
+          <span class="joy-arrow up" data-dir="up">▲</span>
+          <span class="joy-arrow down" data-dir="down">▼</span>
+          <span class="joy-arrow left" data-dir="left">◀</span>
+          <span class="joy-arrow right" data-dir="right">▶</span>
+          <div id="joystick-knob" class="joy-knob"></div>
+        </div>
+        <button id="btn-crouch" class="tbtn tbtn-crouch" data-touch="crouch" type="button" aria-label="Crouch">
+          <span class="tbtn-ico">▁</span><span class="tbtn-lbl">CROUCH</span>
+        </button>
+      </aside>
+
+      <!-- STAGE: canvas + menu overlay share one 16:9 frame -->
+      <div id="stage-wrap">
+        <div id="stage-frame">
+          <canvas id="game" width="480" height="270" aria-label="Game screen"></canvas>
+          <div id="crt" aria-hidden="true"></div>
+
+          <div id="overlay">
+            <!-- ---------------------------- TITLE ---------------------------- -->
+            <section id="scr-title" class="screen active" aria-label="Main menu">
+              <div class="logo">
+                <div class="logo-contra">CONTRA</div>
+                <div class="logo-classic">CLASSIC</div>
+              </div>
+              <nav class="menu" aria-label="Main menu">
+                <button id="btn-solo" class="menu-btn" type="button"><span class="mi">1P</span>1 PLAYER</button>
+                <button id="btn-online" class="menu-btn" type="button"><span class="mi">2P</span>2 PLAYER ONLINE</button>
+                <button id="btn-join" class="menu-btn" type="button"><span class="mi">#</span>JOIN ROOM</button>
+                <button id="btn-settings" class="menu-btn" type="button"><span class="mi">⚙</span>SETTINGS</button>
+                <button id="btn-sound" class="menu-btn" type="button"><span class="mi">♪</span>SOUND OPTIONS</button>
+              </nav>
+              <div class="title-foot">8 STAGES · REAL-TIME ONLINE CO-OP · ORIGINAL SYNTH AUDIO</div>
+              <div id="title-msg" class="msg" role="status"></div>
+            </section>
+
+            <!-- ---------------------------- JOIN ----------------------------- -->
+            <section id="scr-join" class="screen" aria-label="Join room">
+              <div class="panel">
+                <h2 class="panel-title">JOIN ROOM</h2>
+                <p class="panel-sub">ENTER THE 4-LETTER CODE SHOWN ON YOUR PARTNER'S SCREEN.</p>
+                <input id="join-code" class="code-input" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
+                       autocorrect="off" spellcheck="false" maxlength="4" placeholder="CODE" aria-label="Room code">
+                <div class="panel-btns">
+                  <button id="btn-join-go" class="btn primary" type="button">JOIN GAME</button>
+                  <button id="btn-join-back" class="btn" type="button">BACK</button>
+                </div>
+                <div id="join-msg" class="msg" role="status"></div>
+              </div>
+            </section>
+
+            <!-- --------------------------- SETTINGS --------------------------- -->
+            <section id="scr-settings" class="screen" aria-label="Settings">
+              <div class="panel wide">
+                <h2 class="panel-title">SETTINGS</h2>
+                <div class="rows">
+                  <div class="row"><span>TOUCH CONTROLS</span><button id="set-touch" class="btn small" type="button">AUTO</button></div>
+                  <div class="row"><span>SCREEN SHAKE</span><button id="set-shake" class="btn small" type="button">ON</button></div>
+                  <div class="row"><span>CRT SCANLINES</span><button id="set-crt" class="btn small" type="button">ON</button></div>
+                  <div class="row"><span>SHOW FPS</span><button id="set-fps" class="btn small" type="button">OFF</button></div>
+                  <div class="row"><span>FULLSCREEN</span><button id="set-fullscreen" class="btn small" type="button">ENTER</button></div>
+                </div>
+                <div class="controls-help">
+                  <div><b>PC:</b> ARROWS / WASD MOVE·AIM · SPACE JUMP · J SHOOT · K SMART BOMB · ESC PAUSE</div>
+                  <div><b>TOUCH:</b> JOYSTICK + CROUCH (LEFT DOCK) · SHOOT / JUMP / BOMB (RIGHT DOCK)</div>
+                  <div>DROP THROUGH ONE-WAY PLATFORMS: HOLD DOWN + JUMP. PRONE UNDER HIGH SHOTS: HOLD DOWN.</div>
+                </div>
+                <div class="panel-btns">
+                  <button id="btn-settings-back" class="btn primary" type="button">BACK</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- ---------------------------- SOUND ----------------------------- -->
+            <section id="scr-sound" class="screen" aria-label="Sound options">
+              <div class="panel">
+                <h2 class="panel-title">SOUND OPTIONS</h2>
+                <div class="rows">
+                  <div class="row slider-row">
+                    <span>MUSIC</span>
+                    <input id="vol-music" class="slider" type="range" min="0" max="100" step="5" value="55" aria-label="Music volume">
+                    <button id="val-music" class="btn small val" type="button" title="Mute / unmute music">55</button>
+                  </div>
+                  <div class="row slider-row">
+                    <span>SFX</span>
+                    <input id="vol-sfx" class="slider" type="range" min="0" max="100" step="5" value="75" aria-label="Sound effects volume">
+                    <button id="val-sfx" class="btn small val" type="button" title="Mute / unmute sound effects">75</button>
+                  </div>
+                  <div class="row"><span>MASTER MUTE</span><button id="set-mute" class="btn small" type="button">OFF</button></div>
+                </div>
+                <p class="panel-sub small-note">ALL MUSIC AND SOUND EFFECTS ARE SYNTHESIZED LIVE IN YOUR BROWSER — NO DOWNLOADS NEEDED.</p>
+                <div class="panel-btns">
+                  <button id="btn-sound-back" class="btn primary" type="button">BACK</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- ---------------------------- LOBBY ----------------------------- -->
+            <section id="scr-lobby" class="screen" aria-label="Online lobby">
+              <div class="panel lobby">
+                <h2 class="panel-title" id="lobby-title">SQUAD LOBBY</h2>
+                <div class="room-code-row">
+                  <div class="room-code-wrap">
+                    <span class="room-code-label">ROOM CODE</span>
+                    <span id="lobby-code" class="room-code">----</span>
+                  </div>
+                  <button id="btn-copy-code" class="btn small" type="button">COPY</button>
+                </div>
+                <div id="lobby-slots" class="lobby-slots"></div>
+                <div id="lobby-status" class="lobby-status">WAITING FOR PLAYER 2...</div>
+                <div class="panel-btns">
+                  <button id="btn-lobby-start" class="btn primary" type="button">START MISSION</button>
+                  <button id="btn-lobby-leave" class="btn" type="button">LEAVE</button>
+                </div>
+                <p class="panel-sub small-note" id="lobby-hint">SHARE THE CODE — OR YOUR FRIEND CAN PRESS 2 PLAYER ONLINE TO MATCH WITH YOU. THE MISSION AUTO-STARTS WHEN TWO PLAYERS ARE READY.</p>
+                <div id="lobby-msg" class="msg" role="status"></div>
+              </div>
+            </section>
+
+            <!-- ---------------------------- PAUSE ----------------------------- -->
+            <section id="scr-pause" class="screen modal" aria-label="Pause menu">
+              <div class="panel narrow">
+                <h2 class="panel-title" id="pause-title">PAUSED</h2>
+                <p class="panel-sub" id="pause-sub">THE MISSION IS FROZEN. TAKE A BREATH, SOLDIER.</p>
+                <div class="panel-btns col">
+                  <button id="btn-resume" class="btn primary" type="button">RESUME</button>
+                  <button id="btn-pause-sound" class="btn" type="button">SOUND OPTIONS</button>
+                  <button id="btn-pause-leave" class="btn danger" type="button">QUIT TO TITLE</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- ---------------------------- RESULT ---------------------------- -->
+            <section id="scr-result" class="screen modal" aria-label="Mission result">
+              <div class="panel narrow result">
+                <h2 class="panel-title" id="result-title">MISSION FAILED</h2>
+                <p class="panel-sub" id="result-sub">THE ENEMY HOLDS THE LINE... FOR NOW.</p>
+                <div class="result-stats">
+                  <div><span>SCORE</span><b id="result-score">0000000</b></div>
+                  <div><span>STAGE</span><b id="result-stage">1-1</b></div>
+                </div>
+                <div class="panel-btns col">
+                  <button id="btn-rematch" class="btn primary" type="button">RETRY MISSION</button>
+                  <button id="btn-result-title" class="btn" type="button">TITLE SCREEN</button>
+                </div>
+                <div id="result-msg" class="msg" role="status"></div>
+              </div>
+            </section>
+          </div>
+
+          <div id="toast" class="toast" role="status" aria-live="polite"></div>
+          <div id="pause-badge" class="pause-badge">PAUSED</div>
+        </div>
+      </div>
+
+      <!-- RIGHT DOCK: shoot / jump / bomb, OUTSIDE the canvas -->
+      <aside id="dock-right" class="dock" aria-label="Action touch controls">
+        <div class="action-grid">
+          <button class="tbtn shoot" data-touch="shoot" type="button" aria-label="Shoot"><span class="tbtn-ico">✦</span><span class="tbtn-lbl">SHOOT</span></button>
+          <button class="tbtn jump" data-touch="jump" type="button" aria-label="Jump"><span class="tbtn-ico">▲</span><span class="tbtn-lbl">JUMP</span></button>
+          <button class="tbtn special" data-touch="special" type="button" aria-label="Smart bomb"><span class="tbtn-ico">✹</span><span class="tbtn-lbl">BOMB</span></button>
+        </div>
+      </aside>
+    </main>
+
+    <!-- ============================== BOTTOM BAR ============================== -->
+    <footer id="bottombar">
+      <span class="hint-desktop">P1: ARROWS / WASD MOVE &amp; AIM · SPACE JUMP · J SHOOT · K SMART BOMB · ESC PAUSE</span>
+      <span class="hint-touch">TOUCH: USE THE DOCKS BESIDE THE SCREEN · SHARE YOUR ROOM CODE FOR CO-OP</span>
+    </footer>
+  </div>
+
+  <noscript>
+    <div class="noscript">CONTRA CLASSIC needs JavaScript enabled to run.</div>
+  </noscript>
+</body>
+</html>
