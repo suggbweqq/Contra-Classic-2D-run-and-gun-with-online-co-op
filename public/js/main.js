@@ -4,10 +4,11 @@
 
 import {
   VIEW_W, VIEW_H, PHYS, DT, STAGE_NAMES, WEAPONS, WEAPON_INDEX, PICKUP_INFO,
+  DIFFICULTIES, DIFFICULTY_KEYS, normalizeDifficulty, normalizeStageIndex,
 } from '../shared/constants.js';
 import { getStage } from '../shared/stages.js';
 import { makeBody, applyPlayerInput, getAim, getMuzzle } from '../shared/physics.js';
-import { Renderer } from './renderer.js';
+import { Renderer, drawStageThumbnail } from './renderer.js';
 import { AudioEngine, stageTrack } from './audio.js';
 import { InputManager } from './input.js';
 import { GameClient } from './net.js';
@@ -20,23 +21,31 @@ const el = {
   frame: $('stage-frame'), wrap: $('stage-wrap'), canvas: $('game'),
   toast: $('toast'), overlay: $('overlay'),
   screens: {
-    title: $('scr-title'), join: $('scr-join'), settings: $('scr-settings'), sound: $('scr-sound'),
+    title: $('scr-title'), stages: $('scr-stages'), difficulty: $('scr-difficulty'),
+    join: $('scr-join'), settings: $('scr-settings'), sound: $('scr-sound'),
     lobby: $('scr-lobby'), pause: $('scr-pause'), result: $('scr-result'),
   },
   connStatus: $('conn-status'), connText: $('conn-text'), pingBadge: $('ping-badge'),
-  btnGamePause: $('btn-game-pause'),
-  btnSolo: $('btn-solo'), btnOnline: $('btn-online'), btnJoin: $('btn-join'), btnSettings: $('btn-settings'), btnSound: $('btn-sound'),
-  titleMsg: $('title-msg'),
+  btnFullscreen: $('btn-fullscreen'), btnGamePause: $('btn-game-pause'),
+  btnSolo: $('btn-solo'), btnOnline: $('btn-online'), btnStages: $('btn-stages'),
+  btnDifficulty: $('btn-difficulty'), btnJoin: $('btn-join'), btnSettings: $('btn-settings'), btnSound: $('btn-sound'),
+  titleStagePill: $('title-stage-pill'), titleDiffPill: $('title-diff-pill'), titleMsg: $('title-msg'),
+  stageGrid: $('stage-grid'), stagesDiffBadge: $('stages-diff-badge'), stagesSub: $('stages-sub'),
+  stagesMsg: $('stages-msg'), btnStagePlay: $('btn-stage-play'), btnStagesBack: $('btn-stages-back'),
+  diffCards: $('diff-cards'), diffSub: $('diff-sub'), diffMsg: $('diff-msg'), btnDiffBack: $('btn-diff-back'),
   joinCode: $('join-code'), joinMsg: $('join-msg'), btnJoinGo: $('btn-join-go'), btnJoinBack: $('btn-join-back'),
   setTouch: $('set-touch'), setShake: $('set-shake'), setCrt: $('set-crt'), setFps: $('set-fps'), setFullscreen: $('set-fullscreen'),
+  setCtrlSize: $('set-ctrl-size'), valCtrlSize: $('val-ctrl-size'),
+  setCtrlOpacity: $('set-ctrl-opacity'), valCtrlOpacity: $('val-ctrl-opacity'),
   btnSettingsBack: $('btn-settings-back'),
   volMusic: $('vol-music'), valMusic: $('val-music'), volSfx: $('vol-sfx'), valSfx: $('val-sfx'), setMute: $('set-mute'),
   btnSoundBack: $('btn-sound-back'),
   lobbyTitle: $('lobby-title'), lobbyCode: $('lobby-code'), lobbySlots: $('lobby-slots'), lobbyStatus: $('lobby-status'),
+  btnLobbyStage: $('btn-lobby-stage'), btnLobbyDiff: $('btn-lobby-diff'),
   lobbyMsg: $('lobby-msg'), lobbyHint: $('lobby-hint'), btnCopyCode: $('btn-copy-code'),
   btnLobbyStart: $('btn-lobby-start'), btnLobbyLeave: $('btn-lobby-leave'),
   pauseTitle: $('pause-title'), pauseSub: $('pause-sub'), btnResume: $('btn-resume'), btnPauseSound: $('btn-pause-sound'), btnPauseLeave: $('btn-pause-leave'),
-  resultTitle: $('result-title'), resultSub: $('result-sub'), resultScore: $('result-score'), resultStage: $('result-stage'),
+  resultTitle: $('result-title'), resultSub: $('result-sub'), resultScore: $('result-score'), resultStage: $('result-stage'), resultDiff: $('result-diff'),
   resultMsg: $('result-msg'), btnRematch: $('btn-rematch'), btnResultTitle: $('btn-result-title'),
 };
 
@@ -68,7 +77,11 @@ function setMsg(node, text, cls = '') {
 }
 
 // ------------------------------------------------------------------ persisted
-const DEFAULT_SETTINGS = { touch: 'auto', shake: true, crt: true, fps: false };
+const DEFAULT_SETTINGS = {
+  touch: 'auto', shake: true, crt: true, fps: false,
+  ctrlSize: 100, ctrlOpacity: 75,
+  selectedStage: 0, difficulty: 'medium',
+};
 const DEFAULT_AUDIO = { music: 0.55, sfx: 0.75, muted: false };
 
 function loadJSON(key, fallback) {
@@ -85,11 +98,18 @@ function saveJSON(key, value) {
 
 const settings = loadJSON('contra_classic_settings_v1', DEFAULT_SETTINGS);
 const audioPrefs = loadJSON('contra_classic_audio_v1', DEFAULT_AUDIO);
+const progress = loadJSON('contra_classic_progress_v1', { cleared: [] });
+if (!Array.isArray(progress.cleared)) progress.cleared = [];
 if (!['auto', 'on', 'off'].includes(settings.touch)) settings.touch = 'auto';
+settings.ctrlSize = Math.max(70, Math.min(140, Number(settings.ctrlSize) || 100));
+settings.ctrlOpacity = Math.max(25, Math.min(100, Number(settings.ctrlOpacity) || 75));
+settings.selectedStage = normalizeStageIndex(settings.selectedStage);
+settings.difficulty = normalizeDifficulty(settings.difficulty);
 
 // -------------------------------------------------------------------- runtime
 let screen = 'boot';
 let audioReturn = 'title';
+let pickerReturn = 'title';
 let busy = false;
 
 let inRun = false;
@@ -158,6 +178,46 @@ function unlockAudio() {
 }
 
 // ------------------------------------------------------------------- settings
+function stageShortLabel(idx) {
+  const m = STAGE_NAMES[normalizeStageIndex(idx)];
+  return `${m.code.replace('STAGE ', '')} ${m.name}`;
+}
+
+function isLobbyHost() {
+  const r = room || (authInfo && authInfo.room);
+  if (!r || !authInfo) return false;
+  return r.hostSlot === authInfo.slot || (r.players || []).some((p) => p.slot === authInfo.slot && p.host);
+}
+
+function applyControlStyles() {
+  const scale = Math.max(0.7, Math.min(1.4, settings.ctrlSize / 100));
+  const opacity = Math.max(0.25, Math.min(1, settings.ctrlOpacity / 100));
+  document.documentElement.style.setProperty('--ctrl-scale', scale.toFixed(2));
+  document.documentElement.style.setProperty('--ctrl-opacity', opacity.toFixed(2));
+}
+
+function refreshSelectionUI() {
+  const st = normalizeStageIndex(settings.selectedStage);
+  const diff = normalizeDifficulty(settings.difficulty);
+  if (el.titleStagePill) el.titleStagePill.textContent = stageShortLabel(st);
+  if (el.titleDiffPill) {
+    el.titleDiffPill.textContent = DIFFICULTIES[diff].label;
+    el.titleDiffPill.className = 'sel-pill diff-' + diff;
+  }
+  if (el.stagesDiffBadge) {
+    el.stagesDiffBadge.textContent = DIFFICULTIES[diff].label;
+    el.stagesDiffBadge.className = 'sel-pill diff-' + diff;
+  }
+}
+
+function markStageCleared(idx) {
+  const n = normalizeStageIndex(idx);
+  if (!progress.cleared.includes(n)) {
+    progress.cleared.push(n);
+    saveJSON('contra_classic_progress_v1', progress);
+  }
+}
+
 function applyTouchClass() {
   const show = settings.touch === 'on' || (settings.touch === 'auto' && isTouchDevice);
   el.body.classList.toggle('touch-on', show);
@@ -168,9 +228,10 @@ function applySettings() {
   renderer.shakeEnabled = !!settings.shake;
   renderer.showFps = !!settings.fps;
   el.body.classList.toggle('crt-on', !!settings.crt);
-  if (typeof document !== 'undefined') el.body.classList.toggle('crt-on', !!settings.crt);
+  applyControlStyles();
   applyTouchClass();
   refreshSettingsUI();
+  refreshSelectionUI();
 }
 
 function refreshSettingsUI() {
@@ -178,24 +239,38 @@ function refreshSettingsUI() {
   if (el.setShake) el.setShake.textContent = settings.shake ? 'ON' : 'OFF';
   if (el.setCrt) el.setCrt.textContent = settings.crt ? 'ON' : 'OFF';
   if (el.setFps) el.setFps.textContent = settings.fps ? 'ON' : 'OFF';
+  if (el.setCtrlSize) el.setCtrlSize.value = String(settings.ctrlSize);
+  if (el.valCtrlSize) el.valCtrlSize.textContent = Math.round(settings.ctrlSize) + '%';
+  if (el.setCtrlOpacity) el.setCtrlOpacity.value = String(settings.ctrlOpacity);
+  if (el.valCtrlOpacity) el.valCtrlOpacity.textContent = Math.round(settings.ctrlOpacity) + '%';
   refreshFullscreenLabel();
 }
 
 function refreshFullscreenLabel() {
-  if (!el.setFullscreen) return;
   const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-  el.setFullscreen.textContent = fsEl ? 'EXIT' : 'ENTER';
+  el.body.classList.toggle('is-fullscreen', !!fsEl);
+  if (el.setFullscreen) el.setFullscreen.textContent = fsEl ? 'EXIT' : 'ENTER';
+  if (el.btnFullscreen) el.btnFullscreen.textContent = fsEl ? '✕' : '⛶';
 }
 
 async function toggleFullscreen() {
   try {
     if (document.fullscreenElement || document.webkitFullscreenElement) {
-      await (document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen());
+      await (document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen?.());
+      try { screen.orientation?.unlock?.(); } catch { /* ignore */ }
     } else {
       const root = document.documentElement;
-      await (root.requestFullscreen ? root.requestFullscreen({ navigationUI: 'hide' }) : root.webkitRequestFullscreen?.());
+      if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
+      else if (root.webkitRequestFullscreen) await root.webkitRequestFullscreen();
+      else {
+        toast('FULLSCREEN NOT SUPPORTED ON THIS BROWSER', '', 2000);
+        return;
+      }
+      if (isTouchDevice && screen.orientation && typeof screen.orientation.lock === 'function') {
+        try { await screen.orientation.lock('landscape'); } catch { /* optional */ }
+      }
     }
-  } catch { /* not allowed / unsupported */ }
+  } catch { /* user gesture / unsupported */ }
   setTimeout(() => { refreshFullscreenLabel(); layout(); }, 60);
 }
 
@@ -394,17 +469,190 @@ async function leaveToTitle(message = '') {
   audio.playMusic('title');
 }
 
+// ------------------------------------------------------------------ stage/diff UI
+let stageCardsBuilt = false;
+const stageThumbCanvases = [];
+
+function buildStageCards() {
+  if (!el.stageGrid || stageCardsBuilt) return;
+  stageCardsBuilt = true;
+  el.stageGrid.textContent = '';
+  for (let i = 0; i < STAGE_NAMES.length; i++) {
+    const meta = STAGE_NAMES[i];
+    const stData = stageCache[i];
+    const card = h('button', 'stage-card');
+    card.type = 'button';
+    card.dataset.stage = String(i);
+    card.setAttribute('role', 'option');
+
+    const thumb = document.createElement('canvas');
+    thumb.className = 'stage-thumb';
+    drawStageThumbnail(thumb, i);
+    stageThumbCanvases.push(thumb);
+    card.appendChild(thumb);
+
+    const topMeta = h('div', 'stage-card-meta');
+    topMeta.appendChild(h('span', '', meta.code.replace('STAGE ', '')));
+    const statusSpan = h('span', 'stage-status', 'OPEN');
+    statusSpan.dataset.stageStatus = String(i);
+    topMeta.appendChild(statusSpan);
+    card.appendChild(topMeta);
+
+    card.appendChild(h('div', 'stage-card-name', meta.name));
+    card.appendChild(h('div', 'stage-card-boss', 'BOSS: ' + stData.boss.name));
+
+    card.addEventListener('click', () => {
+      audio.sfx('click');
+      selectStage(i);
+    });
+    el.stageGrid.appendChild(card);
+  }
+}
+
+function activeStageSelection() {
+  if (pickerReturn === 'lobby' && room) return normalizeStageIndex(room.selectedStage ?? 0);
+  return normalizeStageIndex(settings.selectedStage);
+}
+
+function activeDiffSelection() {
+  if (pickerReturn === 'lobby' && room) return normalizeDifficulty(room.difficulty || 'medium');
+  return normalizeDifficulty(settings.difficulty);
+}
+
+function refreshStageSelectUI() {
+  buildStageCards();
+  const sel = activeStageSelection();
+  const diff = activeDiffSelection();
+  if (el.stagesDiffBadge) {
+    el.stagesDiffBadge.textContent = DIFFICULTIES[diff].label;
+    el.stagesDiffBadge.className = 'sel-pill diff-' + diff;
+  }
+  if (el.stagesSub) {
+    el.stagesSub.textContent = pickerReturn === 'lobby'
+      ? 'CHOOSE THE STARTING STAGE FOR YOUR SQUAD.'
+      : 'CHOOSE ANY OF THE 8 ORIGINAL MISSIONS.';
+  }
+  if (el.btnStagePlay) {
+    el.btnStagePlay.textContent = pickerReturn === 'lobby' ? 'SET STAGE' : 'PLAY STAGE';
+  }
+  if (!el.stageGrid) return;
+  for (const card of el.stageGrid.querySelectorAll('.stage-card')) {
+    const idx = Number(card.dataset.stage);
+    const isSel = idx === sel;
+    card.classList.toggle('selected', isSel);
+    card.setAttribute('aria-selected', isSel ? 'true' : 'false');
+    const st = card.querySelector('[data-stage-status]');
+    if (st) {
+      const cleared = progress.cleared.includes(idx);
+      st.textContent = cleared ? 'CLEARED' : 'OPEN';
+      st.className = 'stage-status' + (cleared ? ' cleared' : '');
+    }
+  }
+}
+
+async function selectStage(idx) {
+  const n = normalizeStageIndex(idx);
+  if (pickerReturn === 'lobby') {
+    if (!isLobbyHost()) { setMsg(el.stagesMsg, 'ONLY THE HOST CAN CHANGE THE STAGE.', 'error'); return; }
+    try {
+      await client.updateRoomSettings({ stageIndex: n });
+      setMsg(el.stagesMsg, '');
+    } catch (err) {
+      setMsg(el.stagesMsg, friendlyError(err), 'error');
+      return;
+    }
+  } else {
+    settings.selectedStage = n;
+    saveJSON('contra_classic_settings_v1', settings);
+    refreshSelectionUI();
+  }
+  refreshStageSelectUI();
+}
+
+function buildDifficultyCards() {
+  if (!el.diffCards || el.diffCards.children.length > 0) return;
+  for (const key of DIFFICULTY_KEYS) {
+    const d = DIFFICULTIES[key];
+    const card = h('button', 'diff-card ' + key);
+    card.type = 'button';
+    card.dataset.diff = key;
+    card.setAttribute('role', 'radio');
+    card.appendChild(h('div', 'diff-card-title', d.label));
+    card.appendChild(h('div', 'diff-card-desc', d.desc));
+    const badge = h('div', 'diff-card-badge', 'SELECT');
+    card.appendChild(badge);
+    card.addEventListener('click', () => {
+      audio.sfx('click');
+      selectDifficulty(key);
+    });
+    el.diffCards.appendChild(card);
+  }
+}
+
+function refreshDifficultyUI() {
+  buildDifficultyCards();
+  const sel = activeDiffSelection();
+  const canEdit = pickerReturn !== 'lobby' || isLobbyHost();
+  if (el.diffSub) {
+    el.diffSub.textContent = canEdit
+      ? 'SELECT COMBAT INTENSITY — APPLIES TO REAL ENEMY & BOSS LOGIC.'
+      : 'ONLY THE HOST CAN CHANGE DIFFICULTY IN A LOBBY.';
+  }
+  if (!el.diffCards) return;
+  for (const card of el.diffCards.querySelectorAll('.diff-card')) {
+    const isSel = card.dataset.diff === sel;
+    card.classList.toggle('selected', isSel);
+    card.setAttribute('aria-checked', isSel ? 'true' : 'false');
+    card.disabled = !canEdit;
+    const badge = card.querySelector('.diff-card-badge');
+    if (badge) badge.textContent = isSel ? 'SELECTED' : 'SELECT';
+  }
+}
+
+async function selectDifficulty(key) {
+  const diff = normalizeDifficulty(key);
+  if (pickerReturn === 'lobby') {
+    if (!isLobbyHost()) { setMsg(el.diffMsg, 'ONLY THE HOST CAN CHANGE DIFFICULTY.', 'error'); return; }
+    try {
+      await client.updateRoomSettings({ difficulty: diff });
+      setMsg(el.diffMsg, '');
+    } catch (err) {
+      setMsg(el.diffMsg, friendlyError(err), 'error');
+      return;
+    }
+  } else {
+    settings.difficulty = diff;
+    saveJSON('contra_classic_settings_v1', settings);
+    refreshSelectionUI();
+  }
+  refreshDifficultyUI();
+}
+
 // ------------------------------------------------------------------ lobby UI
 function renderLobby() {
   const r = room || (authInfo && authInfo.room);
   if (!r) return;
   const solo = currentMode === 'solo';
+  const host = isLobbyHost();
+  const stIdx = normalizeStageIndex(r.selectedStage ?? r.stageIndex ?? 0);
+  const diff = normalizeDifficulty(r.difficulty || 'medium');
   el.lobbyTitle.textContent = solo ? 'MISSION BRIEFING' : (r.public ? 'QUICK MATCH LOBBY' : 'SQUAD LOBBY');
   el.lobbyCode.textContent = r.code || (authInfo && authInfo.code) || '----';
   el.lobbyHint.textContent = solo
     ? 'GET READY, SOLDIER — YOUR SOLO RUN IS BEING DEPLOYED.'
-    : 'SHARE THE CODE — OR YOUR FRIEND CAN PRESS 2 PLAYER ONLINE TO MATCH WITH YOU. THE MISSION AUTO-STARTS WHEN TWO PLAYERS ARE READY.';
+    : (host
+      ? 'SHARE THE CODE — TAP STAGE OR DIFF ABOVE TO CONFIGURE THE MISSION.'
+      : 'SHARE THE CODE — HOST CONTROLS STAGE & DIFFICULTY.');
   el.btnLobbyStart.textContent = solo ? 'DEPLOY NOW' : 'START MISSION';
+  if (el.btnLobbyStage) {
+    el.btnLobbyStage.textContent = 'STAGE: ' + stageShortLabel(stIdx);
+    el.btnLobbyStage.disabled = !host;
+  }
+  if (el.btnLobbyDiff) {
+    el.btnLobbyDiff.textContent = 'DIFF: ' + DIFFICULTIES[diff].label;
+    el.btnLobbyDiff.className = 'cfg-btn diff-' + diff;
+    el.btnLobbyDiff.disabled = !host;
+  }
 
   el.lobbySlots.textContent = '';
   const bySlot = new Map((r.players || []).map((p) => [p.slot, p]));
@@ -495,6 +743,8 @@ client.on('room:update', (msg) => {
   if (typeof msg.serverNow === 'number') clockOffset = msg.serverNow - Date.now();
   if (msg.state === 'lobby') {
     if (screen === 'lobby') { renderLobby(); return; }
+    if (screen === 'stages' && pickerReturn === 'lobby') { refreshStageSelectUI(); return; }
+    if (screen === 'difficulty' && pickerReturn === 'lobby') { refreshDifficultyUI(); return; }
     if (screen === 'result' && authInfo) { el.resultMsg.textContent = ''; showLobby(); return; }
     return;
   }
@@ -565,7 +815,7 @@ client.on('session:expired', () => {
 });
 
 // ------------------------------------------------------------------- actions
-async function startSolo() {
+async function startSolo(stageOverride = null) {
   if (busy) return;
   setMsg(el.titleMsg, '');
   unlockAudio(); audio.sfx('click');
@@ -573,7 +823,8 @@ async function startSolo() {
   try {
     await client.ensureConnected();
     currentMode = 'solo';
-    await client.createSolo();
+    const st = stageOverride !== null ? normalizeStageIndex(stageOverride) : normalizeStageIndex(settings.selectedStage);
+    await client.createSolo({ stageIndex: st, difficulty: normalizeDifficulty(settings.difficulty) });
   } catch (err) {
     setMsg(el.titleMsg, friendlyError(err), 'error');
   } finally { setBusy(false); }
@@ -588,7 +839,10 @@ async function startQuickmatch() {
   try {
     await client.ensureConnected();
     currentMode = 'online';
-    await client.quickmatch();
+    await client.quickmatch({
+      stageIndex: normalizeStageIndex(settings.selectedStage),
+      difficulty: normalizeDifficulty(settings.difficulty),
+    });
     setMsg(el.titleMsg, '');
   } catch (err) {
     setMsg(el.titleMsg, friendlyError(err), 'error');
@@ -708,13 +962,21 @@ function handleEscape() {
   if (screen === 'game') { openPauseMenu(); return; }
   if (screen === 'pause') { resumeFromPause(); return; }
   if (screen === 'lobby') { leaveToTitle(); return; }
-  if (screen === 'join' || screen === 'settings' || screen === 'sound') backFromSubScreen();
+  if (screen === 'join' || screen === 'settings' || screen === 'sound' || screen === 'stages' || screen === 'difficulty') backFromSubScreen();
 }
 
 function backFromSubScreen() {
   audio.sfx('back');
   if (screen === 'sound' && audioReturn === 'pause') { setScreen('pause'); return; }
+  if ((screen === 'stages' || screen === 'difficulty') && pickerReturn === 'lobby') {
+    pickerReturn = 'title';
+    renderLobby();
+    setScreen('lobby');
+    return;
+  }
+  pickerReturn = 'title';
   audioReturn = 'title';
+  refreshSelectionUI();
   setScreen('title');
 }
 
@@ -723,11 +985,14 @@ function showResult(snap) {
   leaveConfirmOpen = false;
   const win = snap.ph === 'victory';
   const meta = STAGE_NAMES[Math.max(0, Math.min(7, snap.st | 0))];
+  const diff = normalizeDifficulty(snap.diff || settings.difficulty);
+  if (win) markStageCleared(snap.st | 0);
   el.resultTitle.textContent = win ? 'MISSION COMPLETE' : 'MISSION FAILED';
   el.resultTitle.className = 'panel-title ' + (win ? 'win' : 'lose');
-  el.resultSub.textContent = win ? 'ALL 8 STAGES CLEARED. THE ALIEN LAIR IS SILENT.' : 'THE ENEMY HOLDS THE LINE... FOR NOW.';
+  el.resultSub.textContent = win ? 'MISSION CLEARED! GREAT WORK, SOLDIER.' : 'THE ENEMY HOLDS THE LINE... FOR NOW.';
   el.resultScore.textContent = pad(snap.score, 7);
   el.resultStage.textContent = meta.code;
+  if (el.resultDiff) el.resultDiff.textContent = DIFFICULTIES[diff].label;
   setMsg(el.resultMsg, '');
   el.btnRematch.disabled = false;
   el.btnRematch.textContent = currentMode === 'online' ? 'REMATCH WITH SQUAD' : 'RETRY MISSION';
@@ -873,6 +1138,7 @@ function handleGameEvent(ev, snap) {
       if (!stageBossMusic) { stageBossMusic = true; audio.playMusic('boss'); }
       break;
     case 'bossEnraged': audio.sfx('bossDown'); break;
+    case 'hurt': audio.sfx('hurt'); break;
     case 'death':
       audio.sfx('death');
       if (ev.slot === localSlot) { pendingInputs = []; resetPredictedCombat(); if (predicted) predicted.alive = false; }
@@ -897,12 +1163,16 @@ function handleGameEvent(ev, snap) {
     case 'bomb': audio.sfx('bomb'); break;
     case 'iceRain': audio.sfx('shield'); break;
     case 'stageClear':
+      markStageCleared(ev.stageIndex ?? stageIndex);
       audio.sfx('stageClear');
       if (audio.trackName !== 'victory') audio.playMusic('victory');
       stageBossMusic = false;
       break;
     case 'gameover': if (audio.trackName !== 'gameover') audio.playMusic('gameover'); break;
-    case 'victory': if (audio.trackName !== 'victory') audio.playMusic('victory'); break;
+    case 'victory':
+      markStageCleared(stageIndex);
+      if (audio.trackName !== 'victory') audio.playMusic('victory');
+      break;
     case 'playerDisconnected':
       if (currentMode === 'online' && ev.slot !== localSlot) toast('P' + ev.slot + ' DISCONNECTED — HOLDING SLOT 45S', '', 2600);
       break;
@@ -1019,6 +1289,20 @@ function on(node, ev, fn) {
   if (node) node.addEventListener(ev, fn);
 }
 
+function openStages(fromLobby = false) {
+  audio.sfx('click');
+  pickerReturn = fromLobby ? 'lobby' : 'title';
+  setMsg(el.stagesMsg, '');
+  refreshStageSelectUI();
+  setScreen('stages');
+}
+function openDifficulty(fromLobby = false) {
+  audio.sfx('click');
+  pickerReturn = fromLobby ? 'lobby' : 'title';
+  setMsg(el.diffMsg, '');
+  refreshDifficultyUI();
+  setScreen('difficulty');
+}
 function openSettings() {
   audio.sfx('click');
   audioReturn = 'title';
@@ -1040,11 +1324,27 @@ function openJoin() {
 }
 
 function bindUI() {
-  on(el.btnSolo, 'click', startSolo);
+  on(el.btnSolo, 'click', () => startSolo());
   on(el.btnOnline, 'click', startQuickmatch);
+  on(el.btnStages, 'click', () => openStages(false));
+  on(el.btnDifficulty, 'click', () => openDifficulty(false));
   on(el.btnJoin, 'click', openJoin);
   on(el.btnSettings, 'click', openSettings);
   on(el.btnSound, 'click', () => openSound(false));
+  on(el.btnFullscreen, 'click', () => { audio.sfx('click'); toggleFullscreen(); });
+
+  on(el.btnStagePlay, 'click', () => {
+    if (pickerReturn === 'lobby') {
+      backFromSubScreen();
+    } else {
+      startSolo(settings.selectedStage);
+    }
+  });
+  on(el.btnStagesBack, 'click', backFromSubScreen);
+  on(el.btnDiffBack, 'click', backFromSubScreen);
+
+  on(el.btnLobbyStage, 'click', () => { if (isLobbyHost()) openStages(true); });
+  on(el.btnLobbyDiff, 'click', () => { if (isLobbyHost()) openDifficulty(true); });
 
   on(el.btnJoinGo, 'click', doJoin);
   on(el.btnJoinBack, 'click', backFromSubScreen);
@@ -1083,6 +1383,18 @@ function bindUI() {
     renderer.showFps = settings.fps;
     saveJSON('contra_classic_settings_v1', settings);
     refreshSettingsUI();
+  });
+  on(el.setCtrlSize, 'input', () => {
+    settings.ctrlSize = Math.max(70, Math.min(140, Number(el.setCtrlSize.value) || 100));
+    applyControlStyles();
+    refreshSettingsUI();
+    saveJSON('contra_classic_settings_v1', settings);
+  });
+  on(el.setCtrlOpacity, 'input', () => {
+    settings.ctrlOpacity = Math.max(25, Math.min(100, Number(el.setCtrlOpacity.value) || 75));
+    applyControlStyles();
+    refreshSettingsUI();
+    saveJSON('contra_classic_settings_v1', settings);
   });
   on(el.setFullscreen, 'click', () => { audio.sfx('click'); toggleFullscreen(); });
   on(el.btnSettingsBack, 'click', () => {
@@ -1164,12 +1476,19 @@ function boot() {
     try { new ResizeObserver(() => scheduleLayout()).observe(el.wrap); } catch { /* ignore */ }
   }
   window.addEventListener('resize', scheduleLayout);
-  window.addEventListener('orientationchange', () => setTimeout(scheduleLayout, 250));
+  if (window.visualViewport) {
+    try { window.visualViewport.addEventListener('resize', scheduleLayout); } catch { /* ignore */ }
+  }
+  window.addEventListener('orientationchange', () => {
+    input.clearAll();
+    setTimeout(scheduleLayout, 180);
+  });
   window.addEventListener('touchstart', () => {
     if (!isTouchDevice) { isTouchDevice = true; applyTouchClass(); }
   }, { passive: true, capture: true });
   document.addEventListener('pointerdown', unlockAudio, { passive: true, capture: true });
   document.addEventListener('fullscreenchange', () => { refreshFullscreenLabel(); scheduleLayout(); });
+  document.addEventListener('webkitfullscreenchange', () => { refreshFullscreenLabel(); scheduleLayout(); });
   window.addEventListener('keydown', unlockAudio, { passive: true });
   setInterval(() => { if (screen === 'lobby') updateLobbyStatus(); }, 200);
 

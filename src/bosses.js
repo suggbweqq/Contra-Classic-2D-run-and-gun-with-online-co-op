@@ -31,7 +31,9 @@ const GEOMETRY = {
 export function createBoss(room, def) {
   const g = GEOMETRY[def.type] || GEOMETRY.jungle_gate;
   const sx = room.stage.arenaX;
-  const maxHp = Math.max(1, Math.round(def.hp * room.hpScale));
+  const coOpScale = 1 + 0.35 * Math.max(0, (room.startPlayerCount || 1) - 1);
+  const diffBossScale = (room.diffCfg && room.diffCfg.bossHpScale) || 1;
+  const maxHp = Math.max(1, Math.round(def.hp * coOpScale * diffBossScale));
   const style = bossStyle(room.stage.id);
   const boss = {
     type: def.type,
@@ -98,7 +100,9 @@ export function updateBoss(room, boss, dt) {
     boss.phase = 2;
     room.events.push({ e: 'bossEnraged', type: boss.type });
   }
-  const rate = en ? 1.32 : 1;
+  const diffRate = (room.diffCfg && room.diffCfg.bossAttackRate) || 1;
+  const rate = (en ? 1.32 : 1) * diffRate;
+  dt = dt * diffRate;
   const sx = room.stage.arenaX;
   const t = boss.age;
 

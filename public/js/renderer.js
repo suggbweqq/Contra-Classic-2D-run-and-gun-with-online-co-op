@@ -183,6 +183,13 @@ export class Renderer {
         this.addShake(big ? 4.2 : 2.2);
         break;
       }
+      case 'hurt': {
+        this.addRing(ev.x, ev.y, { r0: 4, vr: 90, life: 0.28, color: '#7dff9a', width: 2 });
+        this.burst(ev.x, ev.y, 8, ['#7dff9a', '#ffffff', '#ffe36a'], { minSpeed: 25, maxSpeed: 95, gravity: 100, minLife: 0.15, maxLife: 0.35, minSize: 1, maxSize: 2 });
+        this.addFloater(ev.x, ev.y - 12, 'SHIELD!', '#7dff9a');
+        this.addShake(2.2);
+        break;
+      }
       case 'death': {
         this.burst(ev.x, ev.y, 18, ['#ffffff', '#ff7a5c', '#ffe36a', '#e33b2e', '#2f7bff'], { minSpeed: 40, maxSpeed: 190, minSize: 1, maxSize: 3, gravity: 180, maxLife: 0.7 });
         this.addRing(ev.x, ev.y, { r0: 5, vr: 160, life: 0.4, color: '#ffffff', width: 2 });
@@ -756,11 +763,17 @@ export class Renderer {
     drawPixelText(ctx, 'SCORE', 408, 4, { color: '#8fa2c4', align: 'right', shadow: true });
     drawPixelText(ctx, pad(snap.score, 7), 474, 4, { color: '#ffe36a', align: 'right', shadow: true });
 
-    // ---- Second row: stage + room + lives ----
+    // ---- Second row: stage + diff + room + lives ----
     const stageMeta = STAGE_NAMES[Math.max(0, Math.min(7, view.stageIndex ?? snap.st ?? 0))];
     drawPixelText(ctx, stageMeta.code + ' ' + stageMeta.name, 6, 14, { color: '#c9d4ea', shadow: true });
-    if (view.online && view.roomCode) {
+    if (snap.diff && snap.diff !== 'medium') {
+      const dc = snap.diff === 'easy' ? '#7dff9a' : '#ff6a56';
+      drawPixelText(ctx, snap.diff.toUpperCase(), 118, 14, { color: dc, shadow: true });
+    } else if (view.online && view.roomCode) {
       drawPixelText(ctx, 'ROOM ' + view.roomCode, 118, 14, { color: '#7df9ff', shadow: true });
+    }
+    if (p1 && (p1.armor || 1) > 1) {
+      drawPixelText(ctx, 'SHD', 330, 14, { color: '#7dff9a', align: 'right', shadow: true });
     }
     drawPixelText(ctx, 'LIVES', 388, 14, { color: '#8fa2c4', align: 'right', shadow: true });
     // mini hero head icon
@@ -871,4 +884,27 @@ export class Renderer {
     rect(ctx, VIEW_W / 2 - tw / 2 - 7, 232, tw + 14, 1, view.localSlot === 2 ? '#79b6ff' : '#ff7a5c');
     drawPixelText(ctx, text, VIEW_W / 2, 237, { color: '#ffffff', align: 'center', shadow: true });
   }
+}
+
+export function drawStageThumbnail(canvas, stageIndex) {
+  if (!canvas) return;
+  const w = 160, h = 90;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  try {
+    const idx = Math.max(0, Math.min(7, stageIndex | 0));
+    const stage = getStage(idx);
+    const bg = getBackgrounds(idx);
+    const terrain = createTerrainCache();
+    ctx.save();
+    ctx.scale(w / VIEW_W, h / VIEW_H);
+    ctx.drawImage(bg.far, 0, 0);
+    ctx.drawImage(bg.near, 0, 0);
+    drawGaps(ctx, stage, 120, 0);
+    drawTerrain(ctx, stage, 120, terrain);
+    ctx.restore();
+  } catch { /* ignore in headless stubs */ }
 }

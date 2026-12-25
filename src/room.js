@@ -7,6 +7,7 @@ import {
   ENEMY_BULLET_STYLE_INDEX, STAGE_NAMES,
   DISCONNECT_GRACE_MS, LOBBY_GRACE_MS, LOBBY_COUNTDOWN_MS, BOSS_CLEAR_DELAY, RESPAWN_DELAY, INVULN_TIME,
   START_LIVES_PER_PLAYER, SPECIAL_COOLDOWN, SPECIAL_RADIUS, SPECIAL_DAMAGE,
+  DIFFICULTIES, DIFFICULTY_KEYS, normalizeDifficulty, normalizeStageIndex,
   clamp, round2,
 } from '../shared/constants.js';
 import { applyPlayerInput, getAim, getMuzzle, makeBody, rectsOverlap, circleRect } from '../shared/physics.js';
@@ -82,7 +83,10 @@ export class GameRoom {
     this.triggeredPods = new Set();
     this.triggeredEmplacements = new Set();
     this.enemyStyle = 'orb';
-    this.enemyBulletSpeed = 1;
+    this.selectedStage = normalizeStageIndex(opts.stageIndex || 0);
+    this.difficulty = normalizeDifficulty(opts.difficulty || 'medium');
+    this.diffCfg = DIFFICULTIES[this.difficulty];
+    this.enemyBulletSpeed = this.diffCfg.enemyBulletSpeed;
     this.clearTimer = 0;
     this.deathFxTimer = 0;
     this._snapshotNow = false;
@@ -139,7 +143,7 @@ export class GameRoom {
       char: char.id, name: char.name,
       disconnectTimer: null, disconnectedAt: 0,
       body: makeBody(48, 224, 1), alive: false, weapon: 'rifle', weaponLevel: 1,
-      fireCooldown: 0, invuln: 0, respawnAt: 0, ack: 0, inputQueue: [],
+      fireCooldown: 0, invuln: 0, armor: 1, respawnAt: 0, ack: 0, inputQueue: [],
       lastInput: { ...NEUTRAL }, lastInputAt: -1, specialCharges: 1, specialCooldown: 0,
       aim: { ax: 1, ay: 0, facing: 1 }, joinedAt: Date.now(),
     };
@@ -352,6 +356,40 @@ export class GameRoom {
     this.lastActivity = Date.now();
   }
 
+  applySettings(payload, requester) {
+    if (this._destroyed) return { ok: false, error: 'ROOM_CLOSED', message: 'Room is closed.' };
+    if (this.state !== 'lobby') {
+      return { ok: false, error: 'GAME_IN_PROGRESS', message: 'Cannot change stage or difficulty during an active match.' };
+    }
+    this._ensureHost();
+    if (!requester || requester.id !== this.hostId) {
+      return { ok: false, error: 'NOT_HOST', message: 'Only the host can change stage or difficulty.' };
+    }
+    if (payload && payload.stageIndex !== undefined) {
+      const idx = Number(payload.stageIndex);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= STAGE_COUNT) {
+        return { ok: false, error: 'INVALID_STAGE', message: 'Invalid stage selection.' };
+      }
+      this.selectedStage = idx;
+    }
+    if (payload && payload.difficulty !== undefined) {
+      const key = String(payload.difficulty || '').toLowerCase();
+      if (!DIFFICULTY_KEYS.includes(key)) {
+        return { ok: false, error: 'INVALID_DIFFICULTY', message: 'Invalid difficulty selection.' };
+      }
+      this.difficulty = key;
+      this.diffCfg = DIFFICULTIES[key];
+      this.enemyBulletSpeed = this.diffCfg.enemyBulletSpeed;
+    }
+    this.touch();
+    this.broadcastRoom();
+    return {
+      ok: true,
+      selectedStage: this.selectedStage,
+      difficulty: this.difficulty,
+    };
+  }
+
   roomSummary() {
     this._ensureHost();
     const host = this.players.get(this.hostId);
@@ -361,6 +399,8 @@ export class GameRoom {
       state: this.state,
       hostSlot: host ? host.slot : 0,
       stageIndex: this.stageIndex,
+      selectedStage: this.selectedStage,
+      difficulty: this.difficulty,
       startAt: this.startAt,
       serverNow: Date.now(),
       players: this.allPlayers().map((p) => ({
@@ -386,17 +426,21 @@ export class GameRoom {
     this.state = 'playing';
     this.phase = 'playing';
     this.tickCount = 0;
+    this.diffCfg = DIFFICULTIES[this.difficulty] || DIFFICULTIES.medium;
+    this.enemyBulletSpeed = this.diffCfg.enemyBulletSpeed;
     this.score = 0;
-    this.nextExtraLife = 30000;
+    this.nextExtraLife = this.diffCfg.extraLifeAt;
     this.startPlayerCount = Math.max(1, this.players.size);
-    this.hpScale = 1 + 0.35 * Math.max(0, this.startPlayerCount - 1);
-    this.lives = START_LIVES_PER_PLAYER * this.startPlayerCount;
-    this.stageIndex = 0;
+    this.hpScale = (1 + 0.35 * Math.max(0, this.startPlayerCount - 1)) * this.diffCfg.enemyHpScale;
+    this.lives = this.diffCfg.livesPerPlayer * this.startPlayerCount;
+    this.stageIndex = normalizeStageIndex(this.selectedStage);
     for (const p of this.players.values()) {
       if (p.disconnectTimer) { clearTimeout(p.disconnectTimer); p.disconnectTimer = null; }
     }
-    this.loadStage(0);
-    this.io.to(this.code).emit('game:start', { code: this.code, stageIndex: 0, lives: this.lives });
+    this.loadStage(this.stageIndex);
+    this.io.to(this.code).emit('game:start', {
+      code: this.code, stageIndex: this.stageIndex, lives: this.lives, difficulty: this.difficulty,
+    });
     this.broadcastRoom();
     this.broadcastState();
   }
@@ -434,13 +478,14 @@ export class GameRoom {
       p.weapon = 'rifle';
       p.weaponLevel = 1;
       p.fireCooldown = 0;
-      p.invuln = 2.0;
+      p.invuln = Math.min(2.0, this.diffCfg.invulnTime);
+      p.armor = this.diffCfg.playerArmor;
       p.respawnAt = 0;
       p.ack = 0;
       p.inputQueue = [];
       p.lastInput = { ...NEUTRAL };
       p.lastInputAt = -1;
-      p.specialCharges = 1;
+      p.specialCharges = this.diffCfg.startBombs;
       p.specialCooldown = 0;
       p.aim = { ax: 1, ay: 0, facing: 1 };
     }
@@ -452,6 +497,7 @@ export class GameRoom {
       label: stage.label,
       lives: this.lives,
       score: this.score,
+      difficulty: this.difficulty,
     });
   }
 
@@ -507,7 +553,7 @@ export class GameRoom {
     this.score += points;
     while (this.score >= this.nextExtraLife) {
       this.lives += 1;
-      this.nextExtraLife += 30000;
+      this.nextExtraLife += this.diffCfg.extraLifeAt;
       this.events.push({ e: 'extraLife', lives: this.lives });
     }
   }
@@ -557,6 +603,7 @@ export class GameRoom {
       alive: p.alive ? 1 : 0,
       weapon: p.weapon, weaponLevel: p.weaponLevel,
       invuln: round2(p.invuln),
+      armor: p.armor ?? 1,
       ack: p.ack,
       bombs: p.specialCharges,
       bombCd: round2(p.specialCooldown),
@@ -570,6 +617,7 @@ export class GameRoom {
       t: round2(this.stageTime),
       st: this.stageIndex,
       ph: this.state === 'playing' ? this.phase : this.state,
+      diff: this.difficulty,
       cx: round2(this.cameraX),
       lives: this.lives,
       score: this.score,
@@ -744,13 +792,23 @@ export class GameRoom {
     const cam = this.cameraX;
     const stage = this.stage;
 
-    // Scripted enemy waves.
+    // Scripted enemy waves (scaled by difficulty waveDensity).
+    const density = this.diffCfg.waveDensity;
     for (let i = 0; i < stage.waves.length; i++) {
       const w = stage.waves[i];
       if (this.triggeredWaves.has(w.id) || cam < w.trigger) continue;
       this.triggeredWaves.add(w.id);
-      for (const entry of w.entries) {
+      const entries = density < 0.9 && w.entries.length > 2
+        ? w.entries.slice(0, w.entries.length - 1)
+        : w.entries;
+      for (const entry of entries) {
         this.pending.push({ at: this.stageTime + (entry.delay || 0), entry });
+      }
+      if (density > 1.1 && w.id % 2 === 0) {
+        this.pending.push({
+          at: this.stageTime + 0.65,
+          entry: { type: w.id % 4 === 0 ? 'hopper' : 'soldier', dx: 18 },
+        });
       }
     }
     for (let i = this.pending.length - 1; i >= 0; i--) {
@@ -879,6 +937,15 @@ export class GameRoom {
   killPlayer(p, cause) {
     if (!p.alive || this.state !== 'playing') return;
     if (p.invuln > 0 && cause !== 'fall') return;
+    if (cause !== 'fall' && cause !== 'test' && p.armor > 1) {
+      p.armor -= 1;
+      p.invuln = Math.max(1.2, this.diffCfg.invulnTime * 0.6);
+      this.events.push({
+        e: 'hurt', x: round2(p.body.x + 6), y: round2(p.body.y + p.body.h / 2),
+        slot: p.slot, armor: p.armor,
+      });
+      return;
+    }
     p.alive = false;
     p.body.vx = 0;
     p.body.vy = 0;
@@ -905,7 +972,8 @@ export class GameRoom {
     const top = findSupport(this.stage, x + 6, null, 40) ?? 224;
     p.body = makeBody(x, top, 1);
     p.alive = true;
-    p.invuln = INVULN_TIME;
+    p.invuln = this.diffCfg.invulnTime;
+    p.armor = this.diffCfg.playerArmor;
     p.respawnAt = 0;
     p.ack = 0;
     p.inputQueue = [];
@@ -914,7 +982,7 @@ export class GameRoom {
     p.weapon = 'rifle';
     p.weaponLevel = 1;
     p.fireCooldown = 0;
-    p.specialCharges = 1;
+    p.specialCharges = this.diffCfg.startBombs;
     p.specialCooldown = 0;
     p.aim = { ax: 1, ay: 0, facing: 1 };
     this.events.push({ e: 'respawn', x: round2(x + 6), y: round2(top - 12), slot: p.slot });

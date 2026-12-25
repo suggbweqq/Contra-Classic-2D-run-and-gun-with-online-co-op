@@ -11,6 +11,14 @@ function rnd01(e, salt = 0) {
   return x - Math.floor(x);
 }
 
+function fireRateOf(room) {
+  return (room.diffCfg && room.diffCfg.enemyFireRate) || 1;
+}
+
+function bulletSpeedOf(room) {
+  return room.enemyBulletSpeed || 1;
+}
+
 export function spawnEnemy(room, type, x, y, opts = {}) {
   const info = ENEMY_INFO[type] || ENEMY_INFO.soldier;
   const scale = info.hp >= 2 ? room.hpScale : 1;
@@ -151,7 +159,7 @@ function updateSoldier(room, e, dt) {
           e.state = 'shoot';
           e.timer = 0.5;
           e.vx = 0;
-          fireAt(room, e, tx, ty, 156 * room.enemyBulletSpeed, room.enemyStyle, 2.2);
+          fireAt(room, e, tx, ty, 156 * bulletSpeedOf(room), room.enemyStyle, 2.2);
         } else {
           e.timer = 0.35;
         }
@@ -186,15 +194,15 @@ function updateCommando(room, e, dt) {
       e.burstTimer -= dt;
       if (e.burstTimer <= 0) {
         e.burst--;
-        e.burstTimer = 0.25;
-        fireAt(room, e, tx, ty, 172 * room.enemyBulletSpeed, room.enemyStyle, 2.2);
+        e.burstTimer = 0.25 / fireRateOf(room);
+        fireAt(room, e, tx, ty, 172 * bulletSpeedOf(room), room.enemyStyle, 2.2);
       }
     } else {
       e.timer -= dt;
       if (e.timer <= 0) {
         e.burst = 3;
-        e.burstTimer = 0.2;
-        e.timer = 1.0;
+        e.burstTimer = 0.2 / fireRateOf(room);
+        e.timer = 1.0 / fireRateOf(room);
       }
     }
     if (dist > 205) {
@@ -237,13 +245,13 @@ function updateGunner(room, e, dt) {
       e.burstTimer -= dt;
       if (e.burstTimer <= 0) {
         e.burst--;
-        e.burstTimer = 0.2;
-        fireAt(room, e, tx, ty, 168 * room.enemyBulletSpeed, room.enemyStyle, 2.2);
+        e.burstTimer = 0.2 / fireRateOf(room);
+        fireAt(room, e, tx, ty, 168 * bulletSpeedOf(room), room.enemyStyle, 2.2);
       }
     } else if (e.shootTimer <= 0 && dist2(e, t) < 340 * 340) {
       e.burst = 2 + (e.id % 2);
-      e.burstTimer = 0.12;
-      e.shootTimer = 1.55 + rnd01(e, 7) * 0.55;
+      e.burstTimer = 0.12 / fireRateOf(room);
+      e.shootTimer = (1.55 + rnd01(e, 7) * 0.55) / fireRateOf(room);
     }
   }
   moveGround(room, e, dt, true);
@@ -270,14 +278,14 @@ function updateTurret(room, e, dt) {
     e.burstTimer -= dt;
     if (e.burstTimer <= 0) {
       e.burst--;
-      e.burstTimer = 0.16;
-      room.fireEnemyBullet(mx + Math.cos(e.aim) * 9, my + Math.sin(e.aim) * 9, e.aim, 172 * room.enemyBulletSpeed, room.enemyStyle, 2.3);
+      e.burstTimer = 0.16 / fireRateOf(room);
+      room.fireEnemyBullet(mx + Math.cos(e.aim) * 9, my + Math.sin(e.aim) * 9, e.aim, 172 * bulletSpeedOf(room), room.enemyStyle, 2.3);
       room.events.push({ e: 'eshoot', x: Math.round(mx + Math.cos(e.aim) * 9), y: Math.round(my + Math.sin(e.aim) * 9) });
     }
   } else if (e.shootTimer <= 0 && dist2(e, t) < 330 * 330) {
     e.burst = 3;
-    e.burstTimer = 0.18;
-    e.shootTimer = 2.05 + rnd01(e, 8) * 0.5;
+    e.burstTimer = 0.18 / fireRateOf(room);
+    e.shootTimer = (2.05 + rnd01(e, 8) * 0.5) / fireRateOf(room);
   }
 }
 
@@ -324,12 +332,12 @@ function updateAlien(room, e, dt) {
       e.onGround = false;
     }
     if (e.shootTimer <= 0) {
-      e.shootTimer = 1.8 + rnd01(e, 11) * 0.6;
+      e.shootTimer = (1.8 + rnd01(e, 11) * 0.6) / fireRateOf(room);
       const mx = e.x + e.w / 2 + dir * 6;
       const my = e.y + e.h * 0.4;
       const a = Math.atan2(ty - my, tx - mx);
       for (let i = -1; i <= 1; i++) {
-        room.fireEnemyBullet(mx, my, a + i * 0.25, 122, 'acid', 2.8);
+        room.fireEnemyBullet(mx, my, a + i * 0.25, 122 * bulletSpeedOf(room), 'acid', 2.8);
       }
       room.events.push({ e: 'eshoot', x: Math.round(mx), y: Math.round(my) });
     }
@@ -354,8 +362,8 @@ function updateFlyer(room, e, dt) {
     const a = Math.atan2(ty - (e.y + e.h), tx - cx);
     e.aim = a;
     if (e.shootTimer <= 0) {
-      e.shootTimer = 1.25 + rnd01(e, 12) * 0.5;
-      room.fireEnemyBullet(cx, e.y + e.h, a, 156 * room.enemyBulletSpeed, room.enemyStyle, 2.3);
+      e.shootTimer = (1.25 + rnd01(e, 12) * 0.5) / fireRateOf(room);
+      room.fireEnemyBullet(cx, e.y + e.h, a, 156 * bulletSpeedOf(room), room.enemyStyle, 2.3);
       room.events.push({ e: 'eshoot', x: Math.round(cx), y: Math.round(e.y + e.h) });
     }
   }

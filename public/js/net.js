@@ -313,18 +313,29 @@ export class GameClient extends Emitter {
   }
 
   // ------------------------------------------------------------------ actions
-  async createSolo() {
+  async createSolo(opts = {}) {
     this.authMode = 'solo';
     await this.ensureConnected();
-    const res = await this.request('room:create', { mode: 'solo' });
+    const res = await this.request('room:create', {
+      mode: 'solo',
+      stageIndex: opts.stageIndex ?? 0,
+      difficulty: opts.difficulty || 'medium',
+    });
     return this._acceptAuth(res, { mode: 'solo' });
   }
 
-  async quickmatch() {
+  async quickmatch(opts = {}) {
     this.authMode = 'online';
     await this.ensureConnected();
-    const res = await this.request('room:quickmatch', {});
+    const res = await this.request('room:quickmatch', {
+      stageIndex: opts.stageIndex ?? 0,
+      difficulty: opts.difficulty || 'medium',
+    });
     return this._acceptAuth(res, { mode: 'online' });
+  }
+
+  async updateRoomSettings(opts = {}) {
+    return this.request('room:settings', opts);
   }
 
   async joinRoom(rawCode) {

@@ -39,10 +39,10 @@ class RoomManager {
     return 'C' + crypto.randomBytes(3).toString('hex').toUpperCase();
   }
 
-  createRoom(isPublic = false) {
+  createRoom(isPublic = false, opts = {}) {
     if (this.rooms.size >= this.maxRooms) return null;
     const code = this.generateCode();
-    const room = new GameRoom(this.io, this, code, { isPublic });
+    const room = new GameRoom(this.io, this, code, { isPublic, ...opts });
     this.rooms.set(code, room);
     this.stats.roomsCreated++;
     return room;
@@ -242,8 +242,10 @@ export function createGameServer(options = {}) {
       if (typeof payload === 'function') { cb = payload; payload = {}; }
       const mode = payload && payload.mode ? String(payload.mode) : 'private';
       const isPublic = mode === 'public';
+      const stageIndex = payload && payload.stageIndex !== undefined ? payload.stageIndex : 0;
+      const difficulty = payload && payload.difficulty !== undefined ? payload.difficulty : 'medium';
       leaveCurrent(socket);
-      const room = manager.createRoom(isPublic);
+      const room = manager.createRoom(isPublic, { stageIndex, difficulty });
       if (!room) return reply(cb, { ok: false, error: 'SERVER_BUSY', message: 'The server is at capacity. Please try again shortly.' });
       const res = room.addPlayer(socket);
       if (res.error) return reply(cb, { ok: false, error: res.error, message: res.message });
@@ -256,15 +258,17 @@ export function createGameServer(options = {}) {
 
     socket.on('room:quickmatch', (payload, cb) => {
       if (typeof payload === 'function') { cb = payload; payload = {}; }
+      const stageIndex = payload && payload.stageIndex !== undefined ? payload.stageIndex : 0;
+      const difficulty = payload && payload.difficulty !== undefined ? payload.difficulty : 'medium';
       leaveCurrent(socket);
       let room = manager.findPublicRoom();
       const created = !room;
-      if (!room) room = manager.createRoom(true);
+      if (!room) room = manager.createRoom(true, { stageIndex, difficulty });
       if (!room) return reply(cb, { ok: false, error: 'SERVER_BUSY', message: 'The server is at capacity. Please try again shortly.' });
       const res = room.addPlayer(socket);
       if (res.error) {
         // Extremely unlikely race; fall back to a fresh room.
-        const room2 = manager.createRoom(true);
+        const room2 = manager.createRoom(true, { stageIndex, difficulty });
         if (!room2) return reply(cb, { ok: false, error: 'SERVER_BUSY', message: 'The server is at capacity. Please try again shortly.' });
         const res2 = room2.addPlayer(socket);
         if (res2.error) return reply(cb, { ok: false, error: res2.error, message: res2.message });
@@ -315,6 +319,13 @@ export function createGameServer(options = {}) {
       const ctx = getContext(socket);
       if (!ctx) return reply(cb, { ok: false, error: 'NOT_IN_ROOM', message: 'You are not in a room.' });
       reply(cb, ctx.room.requestStart());
+    });
+
+    socket.on('room:settings', (payload, cb) => {
+      if (typeof payload === 'function') { cb = payload; payload = {}; }
+      const ctx = getContext(socket);
+      if (!ctx) return reply(cb, { ok: false, error: 'NOT_IN_ROOM', message: 'You are not in a room.' });
+      reply(cb, ctx.room.applySettings(payload || {}, ctx.player));
     });
 
     socket.on('room:rematch', (payload, cb) => {

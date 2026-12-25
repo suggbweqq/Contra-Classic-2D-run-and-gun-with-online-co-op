@@ -30,6 +30,70 @@ export const RESPAWN_DELAY = 1.5;
 export const INVULN_TIME = 2.4;
 export const START_LIVES_PER_PLAYER = 3;
 
+export const DIFFICULTIES = {
+  easy: {
+    id: 'easy',
+    label: 'EASY',
+    livesPerPlayer: 5,
+    extraLifeAt: 20000,
+    enemyHpScale: 0.75,
+    enemyBulletSpeed: 0.78,
+    enemyFireRate: 0.7,
+    waveDensity: 0.7,
+    bossHpScale: 0.75,
+    bossAttackRate: 0.78,
+    playerArmor: 2,
+    startBombs: 2,
+    invulnTime: 3.0,
+    desc: '5 LIVES · 2-HIT ARMOR · SLOWER ENEMIES',
+  },
+  medium: {
+    id: 'medium',
+    label: 'MEDIUM',
+    livesPerPlayer: 3,
+    extraLifeAt: 30000,
+    enemyHpScale: 1.0,
+    enemyBulletSpeed: 1.0,
+    enemyFireRate: 1.0,
+    waveDensity: 1.0,
+    bossHpScale: 1.0,
+    bossAttackRate: 1.0,
+    playerArmor: 1,
+    startBombs: 1,
+    invulnTime: 2.4,
+    desc: '3 LIVES · CLASSIC ARCADE · BALANCED',
+  },
+  hard: {
+    id: 'hard',
+    label: 'HARD',
+    livesPerPlayer: 2,
+    extraLifeAt: 45000,
+    enemyHpScale: 1.3,
+    enemyBulletSpeed: 1.2,
+    enemyFireRate: 1.28,
+    waveDensity: 1.25,
+    bossHpScale: 1.3,
+    bossAttackRate: 1.22,
+    playerArmor: 1,
+    startBombs: 1,
+    invulnTime: 1.8,
+    desc: '2 LIVES · FASTER ENEMIES · TOUGH BOSSES',
+  },
+};
+
+export const DIFFICULTY_KEYS = Object.keys(DIFFICULTIES);
+
+export function normalizeDifficulty(raw) {
+  const key = String(raw || '').toLowerCase();
+  return Object.prototype.hasOwnProperty.call(DIFFICULTIES, key) ? key : 'medium';
+}
+
+export function normalizeStageIndex(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(STAGE_NAMES.length - 1, Math.floor(n)));
+}
+
 export const WEAPONS = {
   rifle: {
     id: 'rifle', key: 'R', name: 'RIFLE', short: 'RIFLE',

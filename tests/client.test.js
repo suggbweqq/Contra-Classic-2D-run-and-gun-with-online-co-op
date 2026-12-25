@@ -58,13 +58,17 @@ await test('boot: auto-connects, shows title, renders every frame, hides touch/p
     const urlText = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
     assert.ok(!/backend url|server url|enter.*server/i.test(urlText), 'no backend URL input in markup');
     // All required menu buttons exist with their labels.
-    const labels = ['btn-solo', 'btn-online', 'btn-join', 'btn-settings', 'btn-sound'].map((id) => norm(c.$(id).textContent));
-    assert.match(labels[0], /1 PLAYER/);
-    assert.match(labels[1], /2 PLAYER ONLINE/);
-    assert.match(labels[2], /JOIN ROOM/);
-    assert.match(labels[3], /SETTINGS/);
-    assert.match(labels[4], /SOUND OPTIONS/);
+    const labels = ['btn-solo', 'btn-online', 'btn-stages', 'btn-difficulty', 'btn-settings', 'btn-join', 'btn-sound'].map((id) => norm(c.$(id).textContent));
+    assert.match(labels[0], /PLAY SOLO/);
+    assert.match(labels[1], /ONLINE CO-OP/);
+    assert.match(labels[2], /STAGE SELECT/);
+    assert.match(labels[3], /DIFFICULTY/);
+    assert.match(labels[4], /SETTINGS/);
+    assert.match(labels[5], /JOIN ROOM/);
+    assert.match(labels[6], /SOUND/);
     assert.ok(c.$('scr-title').textContent.includes('CONTRA') && c.$('scr-title').textContent.includes('CLASSIC'));
+    // Fullscreen button exists in top bar.
+    assert.ok(c.$('btn-fullscreen'), 'fullscreen toggle button exists in top bar');
     // Canvas is 480x270 logical pixels, blitted with pixelated scaling.
     assert.equal(c.$('game').width, 480);
     assert.equal(c.$('game').height, 270);
@@ -81,9 +85,9 @@ await test('boot: auto-connects, shows title, renders every frame, hides touch/p
     assert.equal(c.display('#dock-right'), 'none');
     assert.equal(c.display('#btn-game-pause'), 'none');
     assert.equal(c.display('#scr-title'), 'flex');
-    // Touch docks live outside the gameplay stage frame (they can never cover the canvas).
-    const frame = c.$('stage-frame');
-    assert.ok(!frame.contains(c.$('dock-left')) && !frame.contains(c.$('dock-right')), 'docks are outside #stage-frame');
+    // Touch docks live inside #play-area (inside visible game screen).
+    const playArea = c.$('play-area');
+    assert.ok(playArea.contains(c.$('dock-left')) && playArea.contains(c.$('dock-right')), 'touch controls are inside #play-area');
     assert.ok(c.$('stage-frame').contains(c.$('game')) && c.$('stage-frame').contains(c.$('overlay')));
     assert.deepEqual(c.errors, []);
   } finally { await c.close(); }
@@ -281,9 +285,9 @@ await test('menus: settings toggle + persist, sound sliders/mute persist, join v
 });
 
 // ============================================================================
-// 4. Touch device layout + on-screen controls
+// 4. Touch device layout + inside-screen multi-touch controls + custom sizing
 // ============================================================================
-await test('touch: coarse-pointer device shows docks outside the canvas only in game/pause; joystick + SHOOT/JUMP/CROUCH/BOMB drive the real game', async () => {
+await test('touch: inside-screen transparent pixel buttons (LEFT/RIGHT/DOWN/JUMP + SHOOT/BOMB/AIM/AUTO), multi-touch, size & opacity settings', async () => {
   const c = await launchClient({ backendUrl: URL, touch: true });
   try {
     await c.waitFor(() => c.$('conn-text').textContent === 'ONLINE', { label: 'ONLINE' });
@@ -293,16 +297,37 @@ await test('touch: coarse-pointer device shows docks outside the canvas only in 
     assert.equal(c.display('.hint-touch'), 'inline');
     assert.equal(c.display('.hint-desktop'), 'none');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
-    // Touch docks are siblings of the stage, never children of the canvas frame.
+    // Controls are inside #play-area with position: absolute and safe-area clamping.
     const playArea = c.$('play-area');
     assert.ok(playArea.contains(c.$('dock-left')) && playArea.contains(c.$('dock-right')));
-    assert.ok(!c.$('stage-frame').contains(c.$('dock-left')) && !c.$('stage-frame').contains(c.$('dock-right')));
-    // Portrait layout: docks become a row underneath the stage, outside the canvas.
-    assert.ok(/@media\s*\(orientation:\s*portrait\)/.test(css));
-    const portraitBlock = css.slice(css.indexOf('@media (orientation: portrait)'));
-    assert.ok(/grid-template-areas:\s*"stage stage"\s*"left right"/.test(portraitBlock), 'portrait grid puts docks below stage');
-    // Docks have touch-action none and no overlap positioning over the frame.
-    assert.ok(/#dock-left\s*\{[^}]*grid-area:\s*left/.test(css) && /#dock-right\s*\{[^}]*grid-area:\s*right/.test(css));
+    assert.ok(/\.dock\s*\{[^}]*position:\s*absolute/.test(css), 'docks positioned inside visible game screen');
+    assert.ok(/touch-action:\s*none/.test(css), 'prevents scrolling/zooming on controls');
+    assert.ok(/@media\s*\(orientation:\s*portrait\)/.test(css), 'portrait layout defined');
+
+    // Adjust button size & opacity in Settings and verify persistence + CSS vars.
+    c.click('btn-settings');
+    await c.waitScreen('settings');
+    c.$('set-ctrl-size').value = '120';
+    c.$('set-ctrl-size').dispatchEvent(new c.window.Event('input', { bubbles: true }));
+    c.$('set-ctrl-opacity').value = '60';
+    c.$('set-ctrl-opacity').dispatchEvent(new c.window.Event('input', { bubbles: true }));
+    assert.equal(c.$('val-ctrl-size').textContent, '120%');
+    assert.equal(c.$('val-ctrl-opacity').textContent, '60%');
+    assert.equal(c.document.documentElement.style.getPropertyValue('--ctrl-scale'), '1.20');
+    assert.equal(c.document.documentElement.style.getPropertyValue('--ctrl-opacity'), '0.60');
+    const saved = JSON.parse(c.window.localStorage.getItem('contra_classic_settings_v1'));
+    assert.equal(saved.ctrlSize, 120);
+    assert.equal(saved.ctrlOpacity, 60);
+    c.click('btn-settings-back');
+    await c.waitScreen('title');
+
+    // Verify all requested buttons exist on LEFT & RIGHT sides.
+    for (const sel of ['left', 'right', 'crouch', 'jump']) {
+      assert.ok(c.$('dock-left').querySelector(`[data-touch="${sel}"]`), `left dock has ${sel}`);
+    }
+    for (const sel of ['shoot', 'special', 'up', 'auto']) {
+      assert.ok(c.$('dock-right').querySelector(`[data-touch="${sel}"]`), `right dock has ${sel}`);
+    }
 
     c.click('btn-solo');
     await c.waitScreen('game');
@@ -312,56 +337,72 @@ await test('touch: coarse-pointer device shows docks outside the canvas only in 
     assert.equal(c.display('#dock-right'), 'flex', 'right dock visible in game');
     assert.equal(c.display('#btn-game-pause'), 'flex', 'pause button visible in game');
 
-    // Virtual joystick: centre (50,50), radius 100 -> push right at x=85.
-    const stick = c.$('joystick');
-    stick.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0 });
-    c.pointer(stick, 'pointerdown', { x: 85, y: 50, id: 11 });
-    assert.ok(c.$('joystick').classList.contains('active'));
-    assert.ok(c.$('joystick-knob').style.transform.includes('translate(calc(-50% +'), 'knob follows the finger');
-    assert.ok(c.$('dock-left').querySelector('[data-dir="right"]').classList.contains('on'));
-    // SHOOT held at the same time as the stick.
+    // Multi-touch: hold RIGHT + AIM UP + SHOOT simultaneously!
+    const rightBtn = c.$('[data-touch="right"]');
+    const aimBtn = c.$('[data-touch="up"]');
     const shootBtn = c.$('[data-touch="shoot"]');
-    c.pointer(shootBtn, 'pointerdown', { x: 0, y: 0, id: 12 });
+    const leftBtn = c.$('[data-touch="left"]');
+    c.pointer(rightBtn, 'pointerdown', { id: 11 });
+    c.pointer(aimBtn, 'pointerdown', { id: 12 });
+    c.pointer(shootBtn, 'pointerdown', { id: 13 });
+    assert.ok(rightBtn.classList.contains('active'));
+    assert.ok(aimBtn.classList.contains('active'));
     assert.ok(shootBtn.classList.contains('active'));
     const x0 = lp().x;
-    let maxBullets = 0; let minY = 200;
-    for (let i = 0; i < 26; i++) { await sleep(28); maxBullets = Math.max(maxBullets, c.latestSnap.pb.length); }
-    assert.ok(lp().x > x0 + 45, `joystick right moved P1 (x ${x0} -> ${lp().x.toFixed(1)})`);
-    assert.ok(maxBullets > 0, 'SHOOT button fired bullets');
-    c.pointer(shootBtn, 'pointerup', { id: 12 });
-    assert.ok(!shootBtn.classList.contains('active'));
-    c.pointer(stick, 'pointerup', { x: 85, y: 50, id: 11 });
-    assert.ok(!c.$('joystick').classList.contains('active'));
-    assert.ok(!c.$('dock-left').querySelector('[data-dir="right"]').classList.contains('on'));
+    let maxBullets = 0; let minY = 200; let sawUpAim = false;
+    for (let i = 0; i < 24; i++) {
+      await sleep(28);
+      maxBullets = Math.max(maxBullets, c.latestSnap.pb.length);
+      if (lp().ay < 0 && lp().ax > 0) sawUpAim = true;
+    }
+    assert.ok(lp().x > x0 + 40, `RIGHT button moved P1 (x ${x0} -> ${lp().x.toFixed(1)})`);
+    assert.ok(maxBullets > 0, 'SHOOT button fired bullets while moving');
+    assert.ok(sawUpAim, 'AIM UP + RIGHT achieved diagonal aiming');
+    c.pointer(shootBtn, 'pointerup', { id: 13 });
+    c.pointer(aimBtn, 'pointerup', { id: 12 });
+    c.pointer(rightBtn, 'pointerup', { id: 11 });
     await sleep(120);
     const xStop = lp().x;
-    await sleep(250);
-    assert.ok(Math.abs(lp().x - xStop) < 0.01, 'releasing the joystick stops movement');
+    await sleep(220);
+    assert.ok(Math.abs(lp().x - xStop) < 0.01, 'releasing RIGHT stops movement');
+
+    // LEFT button moves left.
+    c.pointer(leftBtn, 'pointerdown', { id: 14 });
+    await c.waitFor(() => lp().x < xStop - 20, { label: 'LEFT button moved P1 left' });
+    c.pointer(leftBtn, 'pointerup', { id: 14 });
 
     // JUMP button (edge-triggered).
     const jumpBtn = c.$('[data-touch="jump"]');
-    c.pointer(jumpBtn, 'pointerdown', { id: 13 });
+    c.pointer(jumpBtn, 'pointerdown', { id: 15 });
     for (let i = 0; i < 12; i++) { await sleep(25); minY = Math.min(minY, lp().y); }
-    c.pointer(jumpBtn, 'pointerup', { id: 13 });
+    c.pointer(jumpBtn, 'pointerup', { id: 15 });
     assert.ok(minY < 190, `JUMP button made P1 jump (min y ${minY.toFixed(1)})`);
     await c.waitFor(() => lp().onGround && lp().vx === 0, { label: 'landed', timeout: 4000 });
 
     // CROUCH button -> prone.
     const crouchBtn = c.$('[data-touch="crouch"]');
-    c.pointer(crouchBtn, 'pointerdown', { id: 14 });
+    c.pointer(crouchBtn, 'pointerdown', { id: 16 });
     await c.waitFor(() => lp().prone && lp().h === 14, { label: 'CROUCH button makes P1 prone' });
-    c.pointer(crouchBtn, 'pointerup', { id: 14 });
+    c.pointer(crouchBtn, 'pointerup', { id: 16 });
     await c.waitFor(() => !lp().prone && lp().h === 24, { label: 'standing again' });
+
+    // AUTO fire toggle button.
+    const autoBtn = c.$('[data-touch="auto"]');
+    c.pointer(autoBtn, 'pointerdown', { id: 17 });
+    assert.ok(autoBtn.classList.contains('toggled'), 'AUTO fire toggled ON');
+    await c.waitFor(() => c.latestSnap.pb.length > 0, { label: 'AUTO fire spawns bullets' });
+    c.pointer(autoBtn, 'pointerdown', { id: 18 });
+    assert.ok(!autoBtn.classList.contains('toggled'), 'AUTO fire toggled OFF');
 
     // BOMB button.
     const bombBtn = c.$('[data-touch="special"]');
-    c.pointer(bombBtn, 'pointerdown', { id: 15 }); await sleep(70); c.pointer(bombBtn, 'pointerup', { id: 15 });
+    c.pointer(bombBtn, 'pointerdown', { id: 19 }); await sleep(70); c.pointer(bombBtn, 'pointerup', { id: 19 });
     await c.waitFor(() => lp().bombs === 0 && lp().bombCd > 0, { label: 'BOMB button used the smart bomb' });
 
-    // Pause via the top-bar button: docks remain visible beside the pause overlay.
+    // Pause via top-bar button & quit.
     c.click('btn-game-pause');
     await c.waitScreen('pause');
-    assert.equal(c.display('#dock-left'), 'flex', 'docks visible with pause overlay (outside canvas)');
+    assert.equal(c.display('#dock-left'), 'flex', 'docks visible with pause overlay');
     assert.equal(c.display('#scr-pause'), 'flex');
     c.click('btn-resume');
     await c.waitScreen('game');
@@ -586,6 +627,141 @@ await test('result + reconnect: game over shows MISSION FAILED, rematch starts a
   } finally {
     if (c2) await c2.close();
     await c.close();
+  }
+});
+
+// ============================================================================
+// 7. Stage select (all 8 real stages), Easy/Medium/Hard gameplay logic,
+//    multiplayer host/guest sync & server-side authorization checks
+// ============================================================================
+await test('stages + difficulty + fullscreen: 8 stage cards with previews, real stage load, EASY/HARD logic, host/guest sync, guest rejected', async () => {
+  const host = await launchClient({ backendUrl: URL });
+  try {
+    await host.waitFor(() => host.$('conn-text').textContent === 'ONLINE', { label: 'host ONLINE' });
+
+    // Fullscreen toggle button triggers API cleanly without errors.
+    let fsCalled = false;
+    host.document.documentElement.requestFullscreen = async () => {
+      fsCalled = true;
+      Object.defineProperty(host.document, 'fullscreenElement', { configurable: true, get: () => host.document.documentElement });
+      host.document.dispatchEvent(new host.window.Event('fullscreenchange'));
+    };
+    host.document.exitFullscreen = async () => {
+      Object.defineProperty(host.document, 'fullscreenElement', { configurable: true, get: () => null });
+      host.document.dispatchEvent(new host.window.Event('fullscreenchange'));
+    };
+    host.click('btn-fullscreen');
+    await sleep(80);
+    assert.ok(fsCalled, 'fullscreen button called requestFullscreen');
+    assert.ok(host.document.body.classList.contains('is-fullscreen'), 'is-fullscreen class applied');
+    assert.equal(host.$('set-fullscreen').textContent, 'EXIT');
+    host.click('btn-fullscreen');
+    await sleep(80);
+    assert.ok(!host.document.body.classList.contains('is-fullscreen'), 'exiting fullscreen removes class');
+
+    // Stage Select shows all 8 original stages with thumbnail canvases.
+    host.click('btn-stages');
+    await host.waitScreen('stages');
+    const cards = [...host.$('stage-grid').querySelectorAll('.stage-card')];
+    assert.equal(cards.length, 8, 'all 8 stages listed');
+    assert.ok(cards.every((card) => card.querySelector('canvas.stage-thumb')), 'every card has a real preview canvas');
+    cards[4].click(); // Snow Field (index 4)
+    await sleep(30);
+    assert.ok(cards[4].classList.contains('selected'), 'stage 5 (Snow Field) selected');
+    host.click('btn-stages-back');
+    await host.waitScreen('title');
+    assert.match(norm(host.$('title-stage-pill').textContent), /1-5 SNOW FIELD/);
+
+    // Difficulty Select: choose EASY -> verify title pill & solo run (5 lives, 2-hit armor, 2 bombs).
+    host.click('btn-difficulty');
+    await host.waitScreen('difficulty');
+    host.$('diff-cards').querySelector('[data-diff="easy"]').click();
+    await sleep(30);
+    host.click('btn-diff-back');
+    await host.waitScreen('title');
+    assert.equal(norm(host.$('title-diff-pill').textContent), 'EASY');
+
+    host.click('btn-solo');
+    await host.waitScreen('game');
+    await host.waitFor(() => host.latestSnap && host.latestSnap.st === 4, { label: 'started directly on Stage 5 (Snow Field)' });
+    assert.equal(host.latestSnap.lives, 5, 'EASY starts with 5 lives');
+    assert.equal(host.latestSnap.diff, 'easy');
+    assert.equal(host.latestSnap.players[0].armor, 2, 'EASY grants 2-hit armor');
+    assert.equal(host.latestSnap.players[0].bombs, 2, 'EASY starts with 2 smart bombs');
+
+    // Verify 2-hit armor absorbs first hit without losing a life!
+    const soloRoom = [...server.manager.rooms.values()][0];
+    const sp1 = [...soloRoom.players.values()][0];
+    sp1.invuln = 0;
+    soloRoom.killPlayer(sp1, 'bullet');
+    assert.equal(sp1.alive, true, 'EASY armor absorbed hit 1');
+    assert.equal(sp1.armor, 1, 'armor decremented to 1');
+    assert.equal(soloRoom.lives, 5, 'no life lost on first hit');
+    sp1.invuln = 0;
+    soloRoom.killPlayer(sp1, 'bullet');
+    assert.equal(sp1.alive, false, 'hit 2 breaks through');
+    assert.equal(soloRoom.lives, 4, 'life lost on second hit');
+    assert.ok(soloRoom.enemyBulletSpeed < 0.9, 'EASY slows enemy bullets');
+
+    // Quit solo & test HARD mode online co-op synchronization using a real Socket.IO guest!
+    host.click('btn-game-pause'); await host.waitScreen('pause');
+    host.click('btn-pause-leave'); await host.waitScreen('title');
+    await c_wait(() => server.manager.rooms.size === 0, 'solo room cleaned up');
+
+    host.click('btn-stages'); await host.waitScreen('stages');
+    host.$('stage-grid').querySelectorAll('.stage-card')[7].click(); // Alien Lair (index 7)
+    host.click('btn-stages-back'); await host.waitScreen('title');
+    host.click('btn-difficulty'); await host.waitScreen('difficulty');
+    host.$('diff-cards').querySelector('[data-diff="hard"]').click();
+    host.click('btn-diff-back'); await host.waitScreen('title');
+
+    host.click('btn-online');
+    await host.waitScreen('lobby');
+    await host.waitFor(() => host.latestRoom && host.latestRoom.code, { label: 'host online room' });
+    const roomCode = host.latestRoom.code;
+    assert.equal(host.latestRoom.selectedStage, 7, 'host created room with Alien Lair');
+    assert.equal(host.latestRoom.difficulty, 'hard', 'host created room with HARD');
+
+    const { io: ioClient } = await import('socket.io-client');
+    const guestSock = ioClient(URL, { transports: ['websocket'], forceNew: true });
+    await new Promise((res, rej) => { guestSock.once('connect', res); guestSock.once('connect_error', rej); });
+    let guestSnap = null;
+    guestSock.on('game:state', (s) => { guestSnap = s; });
+    try {
+      const joinRes = await guestSock.emitWithAck('room:join', { code: roomCode });
+      assert.equal(joinRes.ok, true, 'guest joined room');
+      assert.equal(joinRes.room.selectedStage, 7, 'guest synced stage 7');
+      assert.equal(joinRes.room.difficulty, 'hard', 'guest synced HARD');
+
+      // Server MUST reject guest attempting to change settings directly!
+      const guestAttempt = await guestSock.emitWithAck('room:settings', { stageIndex: 0, difficulty: 'easy' });
+      assert.equal(guestAttempt.ok, false);
+      assert.equal(guestAttempt.error, 'NOT_HOST', 'server rejected guest settings change');
+
+      // Host starts match -> both land on Stage 8 (Alien Lair) HARD (4 lives co-op)!
+      host.click('btn-lobby-start');
+      await host.waitScreen('game');
+      await host.waitFor(() => host.latestSnap && host.latestSnap.st === 7, { label: 'host on stage 8' });
+      await c_wait(() => guestSnap && guestSnap.st === 7, 'guest on stage 8');
+      assert.equal(host.latestSnap.lives, 4, 'HARD co-op starts with 4 lives (2 per player)');
+      assert.equal(guestSnap.lives, 4);
+      assert.equal(host.latestSnap.diff, 'hard');
+      assert.equal(guestSnap.diff, 'hard');
+
+      // Server MUST reject host trying to change difficulty mid-match!
+      const midAttempt = await host.sockets[0].emitWithAck('room:settings', { difficulty: 'easy' });
+      assert.equal(midAttempt.ok, false);
+      assert.equal(midAttempt.error, 'GAME_IN_PROGRESS', 'server rejected mid-match settings change');
+
+      const onlineRoom = [...server.manager.rooms.values()][0];
+      assert.ok(onlineRoom.enemyBulletSpeed > 1.1, 'HARD speeds up enemy bullets');
+      assert.ok(onlineRoom.diffCfg.bossHpScale > 1.2, 'HARD increases boss HP');
+    } finally {
+      guestSock.close();
+    }
+    assert.deepEqual(host.errors, []);
+  } finally {
+    await host.close();
   }
 });
 

@@ -1,5 +1,6 @@
-// Unified keyboard + touch input. Touch controls live in dedicated docks
-// outside the gameplay canvas; the joystick maps to 8-way directions.
+// Unified keyboard + multi-touch input. All mobile touch buttons live INSIDE
+// the visible game viewport with per-pointer tracking so movement, jumping,
+// crouching, aiming, and shooting all work simultaneously.
 
 const CONTROL_KEYS = new Set([
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space',
@@ -10,17 +11,18 @@ export class InputManager {
   constructor(opts = {}) {
     this.enabled = false;
     this.keys = new Set();
-    this.touch = { left: false, right: false, up: false, down: false, jump: false, shoot: false, special: false, crouch: false };
+    this.touch = {
+      left: false, right: false, up: false, down: false,
+      jump: false, shoot: false, special: false, crouch: false,
+    };
+    this.autoFire = false;
+    this.touchPointers = new Map(); // action -> Set<pointerId>
     this.edgeJump = false;
     this.edgeShoot = false;
     this.edgeSpecial = false;
-    this.stickActive = false;
-    this.stickPointer = null;
     this.onAnyInput = opts.onAnyInput || null;
     this.onSystemKey = opts.onSystemKey || null;
-    this.stickEl = null;
-    this.knobEl = null;
-    this.stickDirEls = {};
+    this.autoBtnEl = null;
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onBlur = this._onBlur.bind(this);
@@ -38,12 +40,10 @@ export class InputManager {
   clearAll() {
     this.keys.clear();
     for (const k of Object.keys(this.touch)) this.touch[k] = false;
+    for (const set of this.touchPointers.values()) set.clear();
     this.edgeJump = false;
     this.edgeShoot = false;
     this.edgeSpecial = false;
-    this.stickActive = false;
-    this.stickPointer = null;
-    this.resetStickVisual();
     this.refreshButtons();
   }
 
@@ -57,7 +57,6 @@ export class InputManager {
       return;
     }
     if (e.code === 'Escape' || e.code === 'KeyP') {
-      // Let the app decide what Escape does (pause / close modal).
       if (this.onSystemKey && !e.repeat) this.onSystemKey(e.code);
     }
     if (!this.enabled) return;
@@ -83,41 +82,61 @@ export class InputManager {
 
   _onBlur() { this.clearAll(); }
 
+  _pointersFor(action) {
+    let set = this.touchPointers.get(action);
+    if (!set) { set = new Set(); this.touchPointers.set(action, set); }
+    return set;
+  }
+
+  _syncTouchFlag(action, btn) {
+    const set = this._pointersFor(action);
+    const on = set.size > 0;
+    if (action in this.touch) this.touch[action] = on;
+    if (btn) btn.classList.toggle('active', on);
+  }
+
   // --------------------------------------------------------------- touch UI
   bindTouch(root = document) {
-    this.stickEl = root.querySelector('#joystick');
-    this.knobEl = root.querySelector('#joystick-knob');
-    if (this.stickEl) {
-      const dirEls = this.stickEl.querySelectorAll('[data-dir]');
-      for (const el of dirEls) this.stickDirEls[el.dataset.dir] = el;
-      this.stickEl.addEventListener('pointerdown', (e) => this._stickDown(e));
-      this.stickEl.addEventListener('pointermove', (e) => this._stickMove(e));
-      this.stickEl.addEventListener('pointerup', (e) => this._stickUp(e));
-      this.stickEl.addEventListener('pointercancel', (e) => this._stickUp(e));
-      this.stickEl.addEventListener('lostpointercapture', (e) => this._stickUp(e));
-      this.stickEl.addEventListener('contextmenu', (e) => e.preventDefault());
-    }
-    // Hold buttons
+    this.autoBtnEl = root.querySelector('[data-touch="auto"]');
     for (const btn of root.querySelectorAll('[data-touch]')) {
       const action = btn.dataset.touch;
+      if (action === 'auto') {
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.onAnyInput) this.onAnyInput(e);
+          if (!this.enabled) return;
+          this.autoFire = !this.autoFire;
+          btn.classList.toggle('toggled', this.autoFire);
+          btn.classList.toggle('active', this.autoFire);
+        }, { passive: false });
+        btn.addEventListener('contextmenu', (e) => e.preventDefault());
+        continue;
+      }
+
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
+        e.stopPropagation();
         if (this.onAnyInput) this.onAnyInput(e);
         if (!this.enabled) return;
         try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-        btn.classList.add('active');
-        if (action === 'jump') { this.touch.jump = true; this.edgeJump = true; }
-        else if (action === 'special') { this.touch.special = true; this.edgeSpecial = true; }
-        else if (action === 'shoot') { this.touch.shoot = true; this.edgeShoot = true; }
-        else if (action === 'crouch') this.touch.crouch = true;
+        const pid = e.pointerId !== undefined ? e.pointerId : 'mouse';
+        this._pointersFor(action).add(pid);
+        this._syncTouchFlag(action, btn);
+        if (action === 'jump') this.edgeJump = true;
+        else if (action === 'shoot') this.edgeShoot = true;
+        else if (action === 'special') this.edgeSpecial = true;
       }, { passive: false });
+
       const release = (e) => {
         e.preventDefault();
-        btn.classList.remove('active');
-        if (action === 'jump') this.touch.jump = false;
-        else if (action === 'special') this.touch.special = false;
-        else if (action === 'shoot') this.touch.shoot = false;
-        else if (action === 'crouch') this.touch.crouch = false;
+        e.stopPropagation();
+        const pid = e.pointerId !== undefined ? e.pointerId : 'mouse';
+        const set = this._pointersFor(action);
+        if (e.type === 'pointerup' || e.type === 'pointercancel' || e.type === 'lostpointercapture') {
+          set.delete(pid);
+        }
+        this._syncTouchFlag(action, btn);
       };
       btn.addEventListener('pointerup', release, { passive: false });
       btn.addEventListener('pointercancel', release, { passive: false });
@@ -126,66 +145,14 @@ export class InputManager {
     }
   }
 
-  _stickDown(e) {
-    e.preventDefault();
-    if (this.onAnyInput) this.onAnyInput(e);
-    if (!this.enabled || !this.stickEl) return;
-    this.stickActive = true;
-    this.stickPointer = e.pointerId;
-    try { this.stickEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    this.stickEl.classList.add('active');
-    this._updateStick(e);
-  }
-
-  _stickMove(e) {
-    if (!this.stickActive || e.pointerId !== this.stickPointer) return;
-    e.preventDefault();
-    this._updateStick(e);
-  }
-
-  _stickUp(e) {
-    if (e.pointerId !== undefined && this.stickPointer !== null && e.pointerId !== this.stickPointer) return;
-    this.stickActive = false;
-    this.stickPointer = null;
-    this.touch.left = false; this.touch.right = false; this.touch.up = false; this.touch.down = false;
-    if (this.stickEl) this.stickEl.classList.remove('active');
-    this.resetStickVisual();
-  }
-
-  resetStickVisual() {
-    if (this.knobEl) this.knobEl.style.transform = 'translate(-50%, -50%)';
-    for (const k of Object.keys(this.stickDirEls)) this.stickDirEls[k].classList.remove('on');
-  }
-
   refreshButtons() {
-    for (const btn of document.querySelectorAll('[data-touch]')) btn.classList.remove('active');
-  }
-
-  _updateStick(e) {
-    const rect = this.stickEl.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const maxR = rect.width * 0.32;
-    let dx = (e.clientX - cx) / maxR;
-    let dy = (e.clientY - cy) / maxR;
-    const len = Math.hypot(dx, dy);
-    if (len > 1) { dx /= len; dy /= len; }
-    // dead zone (kept low so touch feels responsive)
-    const dz = 0.15;
-    const ax = Math.abs(dx) < dz ? 0 : dx;
-    const ay = Math.abs(dy) < dz ? 0 : dy;
-    const T = 0.3;
-    this.touch.left = ax < -T;
-    this.touch.right = ax > T;
-    this.touch.up = ay < -T;
-    this.touch.down = ay > T;
-    if (this.knobEl) {
-      const px = dx * maxR * 0.9;
-      const py = dy * maxR * 0.9;
-      this.knobEl.style.transform = `translate(calc(-50% + ${px}px), calc(-50% + ${py}px))`;
-    }
-    for (const k of Object.keys(this.stickDirEls)) {
-      this.stickDirEls[k].classList.toggle('on', !!this.touch[k]);
+    for (const btn of document.querySelectorAll('[data-touch]')) {
+      if (btn.dataset.touch === 'auto') {
+        btn.classList.toggle('toggled', this.autoFire);
+        btn.classList.toggle('active', this.autoFire);
+      } else {
+        btn.classList.remove('active');
+      }
     }
   }
 
@@ -198,7 +165,7 @@ export class InputManager {
     const up = k.has('ArrowUp') || k.has('KeyW') || t.up;
     const down = k.has('ArrowDown') || k.has('KeyS') || t.down || t.crouch;
     const jump = k.has('Space') || k.has('KeyZ') || t.jump;
-    const shoot = k.has('KeyJ') || k.has('KeyX') || t.shoot || this.edgeShoot;
+    const shoot = k.has('KeyJ') || k.has('KeyX') || t.shoot || this.edgeShoot || this.autoFire;
     const jumpPressed = this.edgeJump;
     const special = this.edgeSpecial;
     this.edgeJump = false;
