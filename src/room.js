@@ -82,6 +82,7 @@ export class GameRoom {
     this.triggeredPods = new Set();
     this.triggeredEmplacements = new Set();
     this.enemyStyle = 'orb';
+    this.enemyBulletSpeed = 1;
     this.clearTimer = 0;
     this.deathFxTimer = 0;
     this._snapshotNow = false;

@@ -12,8 +12,8 @@ import { createTerrainCache, drawTerrain, drawGaps, drawHazards, drawPickup } fr
 import { drawBoss } from './art-bosses.js';
 
 const ENEMY_INFO_KEYS = ENEMY_TYPE_KEYS;
-const MAX_PARTICLES = 340;
-const MAX_FLOATERS = 28;
+const MAX_PARTICLES = 220;
+const MAX_FLOATERS = 24;
 
 function pad(n, len, ch = '0') {
   let s = String(Math.max(0, Math.floor(n)));
@@ -265,7 +265,12 @@ export class Renderer {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= d;
-      if (p.life <= 0) { this.particles.splice(i, 1); continue; }
+      if (p.life <= 0) {
+        const last = this.particles.length - 1;
+        if (i !== last) this.particles[i] = this.particles[last];
+        this.particles.pop();
+        continue;
+      }
       p.x += p.vx * d; p.y += p.vy * d;
       p.vy += (p.gravity || 0) * d;
       const drag = Math.pow(p.drag ?? 0.98, d * 60);
@@ -274,12 +279,20 @@ export class Renderer {
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       f.life -= d; f.y += f.vy * d; f.vy *= 0.96;
-      if (f.life <= 0) this.floaters.splice(i, 1);
+      if (f.life <= 0) {
+        const last = this.floaters.length - 1;
+        if (i !== last) this.floaters[i] = this.floaters[last];
+        this.floaters.pop();
+      }
     }
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.life -= d; r.r += r.vr * d; r.vr *= Math.pow(0.96, d * 60);
-      if (r.life <= 0) this.rings.splice(i, 1);
+      if (r.life <= 0) {
+        const last = this.rings.length - 1;
+        if (i !== last) this.rings[i] = this.rings[last];
+        this.rings.pop();
+      }
     }
     this.shake = Math.max(0, this.shake - d * 26);
     this.flash.a = Math.max(0, this.flash.a - d * 2.4);

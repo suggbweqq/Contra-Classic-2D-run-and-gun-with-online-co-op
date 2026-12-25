@@ -563,7 +563,8 @@ export function drawBackgroundFx(ctx, stageIndex, camX, time, layer) {
       for (const [x, y, w] of [[86, 140, 10], [104, 152, 6], [186, 128, 12], [310, 170, 8], [376, 136, 11], [458, 126, 8]]) {
         for (let k = 0; k < 5; k++) {
           const yy = y + ((time * 70 + k * 29) % (240 - y));
-          rect(ctx, Math.floor(x - farOff * 0.6 + ((x - farOff * 0.6 + BG_W) % BG_W)) % BG_W, Math.floor(yy), 2, 5, 'rgba(235,253,255,0.55)');
+          const sx = ((Math.round(x - farOff) % BG_W) + BG_W) % BG_W;
+          rect(ctx, sx, Math.floor(yy), 2, 5, 'rgba(235,253,255,0.55)');
         }
       }
     } else if (idx === 4) {

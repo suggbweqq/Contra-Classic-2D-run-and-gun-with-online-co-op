@@ -3,10 +3,10 @@
 // bridge between server snapshots/events and the canvas renderer + audio.
 
 import {
-  VIEW_W, VIEW_H, PHYS, DT, STAGE_NAMES, WEAPONS, PICKUP_INFO,
+  VIEW_W, VIEW_H, PHYS, DT, STAGE_NAMES, WEAPONS, WEAPON_INDEX, PICKUP_INFO,
 } from '../shared/constants.js';
 import { getStage } from '../shared/stages.js';
-import { makeBody, applyPlayerInput, getAim } from '../shared/physics.js';
+import { makeBody, applyPlayerInput, getAim, getMuzzle } from '../shared/physics.js';
 import { Renderer } from './renderer.js';
 import { AudioEngine, stageTrack } from './audio.js';
 import { InputManager } from './input.js';
@@ -109,13 +109,20 @@ let pingMs = 0;
 
 const stageCache = Array.from({ length: 8 }, (_, i) => getStage(i));
 const snapBuffer = new SnapshotBuffer(1500);
-const INTERP_MS = 95;
+const INTERP_MS = 65;
 
 // prediction
 let predicted = null;
 let pendingInputs = [];
 let inputSeq = 0;
 let lastPacket = null;
+let predictedBullets = [];
+let hiddenServerBulletIds = new Set();
+let predBulletSeq = -1;
+let localFireCooldown = 0;
+let localWeapon = 'rifle';
+let localWeaponLevel = 1;
+let localShotEchoes = [];
 
 // loop
 let lastFrame = performance.now();
@@ -214,28 +221,32 @@ function pushAudioPrefs() {
 
 // -------------------------------------------------------------------- layout
 let layoutRaf = 0;
+let lastFrameW = 0;
+let lastFrameH = 0;
 function layout() {
   const w0 = el.wrap.clientWidth;
   const h0 = el.wrap.clientHeight;
   if (w0 < 20 || h0 < 20) return;
-  let w = Math.min(w0, h0 * 16 / 9, 1280);
+  let w = Math.min(w0, h0 * 16 / 9);
   w = Math.floor(w);
   let hgt = Math.round(w * 9 / 16);
   if (hgt > h0) { hgt = Math.floor(h0); w = Math.floor(hgt * 16 / 9); }
-  if (w < 160) { w = Math.max(160, Math.floor(Math.min(w0, w0))); hgt = Math.round(w * 9 / 16); }
-  el.frame.style.width = w + 'px';
-  el.frame.style.height = hgt + 'px';
-  // Overlay typography scales like canvas pixels; clamp so phone screens stay legible.
-  const u = Math.max(0.86, Math.min(4.2, w / 480));
-  el.frame.style.setProperty('--u', u.toFixed(4) + 'px');
-  // Grow the canvas backing store to the frame so the game fills the screen crisply.
-  // The renderer draws in logical 480x270 coords; scale the context so they map 1:1.
-  const k = w / VIEW_W;
-  if (el.canvas) {
-    el.canvas.width = Math.max(1, Math.round(w));
-    el.canvas.height = Math.max(1, Math.round(hgt));
-    const ctx = el.canvas.getContext('2d');
-    if (ctx) ctx.setTransform(k, 0, 0, k, 0, 0);
+  if (w < 160) { w = Math.max(160, Math.floor(w0)); hgt = Math.round(w * 9 / 16); }
+  if (w !== lastFrameW || hgt !== lastFrameH) {
+    lastFrameW = w;
+    lastFrameH = hgt;
+    el.frame.style.width = w + 'px';
+    el.frame.style.height = hgt + 'px';
+    // Overlay typography scales like canvas pixels; clamp so phone screens stay legible.
+    const u = Math.max(0.86, Math.min(4.2, w / 480));
+    el.frame.style.setProperty('--u', u.toFixed(4) + 'px');
+  }
+  // Keep canvas backing store at native 480x270 (VIEW_W x VIEW_H).
+  // CSS stretches #game cleanly with image-rendering: pixelated so it fills
+  // the entire frame with crisp pixels and far better mobile performance.
+  if (el.canvas && (el.canvas.width !== VIEW_W || el.canvas.height !== VIEW_H)) {
+    el.canvas.width = VIEW_W;
+    el.canvas.height = VIEW_H;
   }
 }
 function scheduleLayout() {
@@ -254,10 +265,6 @@ function setScreen(name) {
   el.body.classList.toggle('paused-bg', pausedLocal && audioReturn === 'pause' && name === 'sound');
   input.setEnabled(name === 'game');
   scheduleLayout();
-  // On the game screen, fill the whole screen with the game (fullscreen).
-  if (name === 'game' && !document.fullscreenElement && !document.webkitFullscreenElement) {
-    toggleFullscreen();
-  }
 }
 
 // ---------------------------------------------------------------- net helpers
@@ -283,9 +290,87 @@ function renderPing() {
   el.pingBadge.style.color = pingMs < 90 ? '#7dff9a' : pingMs < 180 ? '#ffe36a' : '#ff9a8a';
 }
 
+function resetPredictedCombat() {
+  predictedBullets = [];
+  hiddenServerBulletIds.clear();
+  localFireCooldown = 0;
+  localShotEchoes = [];
+}
+
+function getLocalWeaponStats(weaponId, level) {
+  const base = WEAPONS[weaponId] || WEAPONS.rifle;
+  const lv = level >= 2 ? 2 : 1;
+  const w = { ...base, level: lv };
+  if (lv === 2) {
+    w.cooldown = base.cooldown * 0.8;
+    if (base.id === 'spread') w.shots = base.shots + 2;
+    else if (base.id === 'fire') w.radius = base.radius + 2;
+  }
+  return w;
+}
+
+function firePredictedBullets(body, aim, camX) {
+  if (predictedBullets.length >= 120) return;
+  const w = getLocalWeaponStats(localWeapon, localWeaponLevel);
+  const muzzle = getMuzzle(body, aim);
+  const baseAngle = Math.atan2(aim.ay, aim.ax);
+  const count = w.shots;
+  const step = count > 1 ? (w.spread * 2) / (count - 1) : 0;
+  const now = performance.now();
+  const wi = WEAPON_INDEX[w.id] ?? 0;
+  for (let i = 0; i < count; i++) {
+    const angle = baseAngle + (count > 1 ? (i - (count - 1) / 2) * step : 0);
+    const id = predBulletSeq--;
+    predictedBullets.push({
+      id, slot: localSlot,
+      x: muzzle.x, y: muzzle.y,
+      vx: Math.cos(angle) * w.speed, vy: Math.sin(angle) * w.speed,
+      radius: w.radius, wi,
+      weapon: w.id, level: w.level, life: w.life, age: 0,
+      phase: (Math.abs(id) * 0.73) % 6.283,
+      serverId: null, bornAt: now,
+    });
+  }
+  localFireCooldown = w.cooldown;
+  localShotEchoes.push({ w: w.id, at: now });
+  if (localShotEchoes.length > 20) localShotEchoes.shift();
+  audio.sfx('shoot', { w: w.id });
+  renderer.handleEvent({
+    e: 'shoot', x: muzzle.x, y: muzzle.y, w: w.id, level: w.level,
+    slot: localSlot, ax: aim.ax, ay: aim.ay,
+  }, { camX });
+}
+
+function updatePredictedBullets(dt, camX) {
+  for (let i = predictedBullets.length - 1; i >= 0; i--) {
+    const b = predictedBullets[i];
+    b.age += dt;
+    b.life -= dt;
+    if (b.weapon === 'fire') {
+      const sp = Math.hypot(b.vx, b.vy) || 1;
+      const nx = -b.vy / sp;
+      const ny = b.vx / sp;
+      const wob = Math.cos(b.age * 22 + b.phase) * 95 * dt;
+      b.x += b.vx * dt + nx * wob;
+      b.y += b.vy * dt + ny * wob;
+    } else {
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+    }
+    if (b.life <= 0 || b.x < camX - 30 || b.x > camX + VIEW_W + 90 || b.y < -30 || b.y > VIEW_H + 44) {
+      if (b.serverId !== null) hiddenServerBulletIds.delete(b.serverId);
+      const last = predictedBullets.length - 1;
+      if (i !== last) predictedBullets[i] = predictedBullets[last];
+      predictedBullets.pop();
+    }
+  }
+}
+
 function cleanupRun() {
   inRun = false; pausedLocal = false; leaveConfirmOpen = false; resultShown = false;
   lastSnap = null; lastTick = -1; predicted = null; pendingInputs = []; tickAcc = 0;
+  resetPredictedCombat();
+  localWeapon = 'rifle'; localWeaponLevel = 1;
   stageBossMusic = false;
   room = null; authInfo = null;
   renderer.paused = false;
@@ -433,6 +518,8 @@ client.on('stage:start', (msg) => {
   el.body.classList.remove('paused-bg');
   snapBuffer.clear();
   lastSnap = null; lastTick = -1; predicted = null; pendingInputs = []; tickAcc = 0;
+  resetPredictedCombat();
+  localWeapon = 'rifle'; localWeaponLevel = 1;
   renderer.setStage(idx, { banner: true });
   stageBossMusic = false;
   audio.unlock();
@@ -658,19 +745,52 @@ function worldFor(snap) {
 
 function reconcile(snap) {
   const lp = snap.players ? snap.players.find((p) => p.slot === localSlot) : null;
-  if (!lp) { predicted = null; return; }
+  if (!lp) { predicted = null; resetPredictedCombat(); return; }
+  localWeapon = lp.weapon || 'rifle';
+  localWeaponLevel = lp.weaponLevel || 1;
   const ack = lp.ack | 0;
   while (pendingInputs.length && pendingInputs[0].seq <= ack) pendingInputs.shift();
   const body = makeBody(lp.x, lp.y + PHYS.H, lp.facing || 1);
   body.y = lp.y; body.h = lp.h; body.vx = lp.vx; body.vy = lp.vy;
   body.onGround = !!lp.onGround; body.prone = !!lp.prone; body.facing = lp.facing || 1; body.dropTimer = 0;
   if (!lp.alive) {
+    resetPredictedCombat();
     predicted = { body, alive: false, invuln: 0, respawnIn: lp.respawnIn || 0 };
     return;
   }
   const world = worldFor(snap);
   for (const item of pendingInputs) applyPlayerInput(body, item.packet, DT, world);
   predicted = { body, alive: true, invuln: lp.invuln || 0, respawnIn: 0 };
+
+  // Reconcile predicted local bullets with authoritative server bullets.
+  const now = performance.now();
+  const liveServerIds = new Set();
+  const serverPb = snap.pb || [];
+  for (let i = 0; i < serverPb.length; i++) {
+    const b = serverPb[i];
+    if (b[1] === localSlot) liveServerIds.add(b[0]);
+  }
+  for (const sid of hiddenServerBulletIds) {
+    if (!liveServerIds.has(sid)) hiddenServerBulletIds.delete(sid);
+  }
+  for (let i = predictedBullets.length - 1; i >= 0; i--) {
+    const pb = predictedBullets[i];
+    if (pb.serverId !== null && !liveServerIds.has(pb.serverId)) {
+      predictedBullets.splice(i, 1);
+    } else if (pb.serverId === null && now - pb.bornAt > 1200) {
+      predictedBullets.splice(i, 1);
+    }
+  }
+  for (let i = 0; i < serverPb.length; i++) {
+    const b = serverPb[i];
+    if (b[1] !== localSlot || hiddenServerBulletIds.has(b[0])) continue;
+    const match = predictedBullets.find((pb) => pb.serverId === null && pb.wi === b[7]);
+    if (match) {
+      match.serverId = b[0];
+      hiddenServerBulletIds.add(b[0]);
+    }
+  }
+  while (localShotEchoes.length && now - localShotEchoes[0].at > 1200) localShotEchoes.shift();
 }
 
 function enterActiveGame(snap, banner = false) {
@@ -679,6 +799,7 @@ function enterActiveGame(snap, banner = false) {
   renderer.paused = false;
   el.body.classList.remove('paused-bg');
   snapBuffer.clear(); lastSnap = null; lastTick = -1; predicted = null; pendingInputs = []; tickAcc = 0;
+  resetPredictedCombat();
   renderer.setStage(stageIndex, { banner });
   stageBossMusic = false;
   audio.unlock();
@@ -728,6 +849,14 @@ function handleSnapshot(snap) {
 
 function handleGameEvent(ev, snap) {
   if (!ev || !ev.e) return;
+  if (ev.e === 'shoot' && ev.slot === localSlot) {
+    const now = performance.now();
+    const idx = localShotEchoes.findIndex((e) => now - e.at < 1200);
+    if (idx !== -1) {
+      localShotEchoes.splice(idx, 1);
+      return; // Already played SFX & muzzle flash instantaneously on button press.
+    }
+  }
   renderer.handleEvent(ev, { camX: snap.cx });
   switch (ev.e) {
     case 'shoot': audio.sfx('shoot', { w: ev.w }); break;
@@ -746,10 +875,22 @@ function handleGameEvent(ev, snap) {
     case 'bossEnraged': audio.sfx('bossDown'); break;
     case 'death':
       audio.sfx('death');
-      if (ev.slot === localSlot) { pendingInputs = []; if (predicted) predicted.alive = false; }
+      if (ev.slot === localSlot) { pendingInputs = []; resetPredictedCombat(); if (predicted) predicted.alive = false; }
       break;
     case 'respawn': audio.sfx('respawn'); break;
-    case 'pickup': audio.sfx(ev.key === 'U' ? 'powerup' : 'pickup'); break;
+    case 'pickup':
+      audio.sfx(ev.key === 'U' ? 'powerup' : 'pickup');
+      if (ev.slot === localSlot) {
+        const info = PICKUP_INFO[ev.key];
+        if (info && info.kind === 'weapon') {
+          if (localWeapon === info.weapon) localWeaponLevel = 2;
+          else { localWeapon = info.weapon; localWeaponLevel = 1; }
+          localFireCooldown = 0;
+        } else if (info && info.kind === 'upgrade') {
+          localWeaponLevel = 2;
+        }
+      }
+      break;
     case 'podDrop': audio.sfx('spawn'); break;
     case 'podIncoming': audio.sfx('podIncoming'); break;
     case 'extraLife': audio.sfx('extraLife'); break;
@@ -778,9 +919,11 @@ function handleGameEvent(ev, snap) {
 function simTick() {
   if (screen !== 'game' || !lastSnap) return;
   if (lastSnap.ph !== 'playing') {
-    input.edgeJump = false; input.edgeSpecial = false;
+    input.edgeJump = false; input.edgeShoot = false; input.edgeSpecial = false;
     return;
   }
+  if (localFireCooldown > 0) localFireCooldown = Math.max(0, localFireCooldown - DT);
+  updatePredictedBullets(DT, lastSnap.cx);
   const packet = input.sample(inputSeq + 1);
   inputSeq = packet.seq;
   lastPacket = packet;
@@ -797,6 +940,10 @@ function simTick() {
     const wasGround = predicted.body.onGround;
     applyPlayerInput(predicted.body, packet, DT, worldFor(lastSnap));
     if (packet.jp && wasGround && !packet.d) audio.sfx('jump');
+    if (packet.s && localFireCooldown <= 0) {
+      const aim = getAim(predicted.body, packet);
+      firePredictedBullets(predicted.body, aim, lastSnap.cx);
+    }
   }
 }
 
@@ -812,8 +959,22 @@ function renderGame(now) {
   const localBody = canPredict ? predicted.body : null;
   const aimInput = pendingInputs.length ? pendingInputs[pendingInputs.length - 1].packet : (lastPacket || NEUTRAL_PACKET);
   const aim = localBody ? getAim(localBody, aimInput) : null;
+  let renderSnap = snap;
+  if (predictedBullets.length > 0 || hiddenServerBulletIds.size > 0) {
+    const basePb = snap.pb || [];
+    const pb = [];
+    for (let i = 0; i < basePb.length; i++) {
+      const b = basePb[i];
+      if (!hiddenServerBulletIds.has(b[0])) pb.push(b);
+    }
+    for (let i = 0; i < predictedBullets.length; i++) {
+      const b = predictedBullets[i];
+      pb.push([b.id, b.slot, b.x, b.y, b.vx, b.vy, b.radius, b.wi, b.level]);
+    }
+    renderSnap = { ...snap, pb };
+  }
   const view = {
-    snap,
+    snap: renderSnap,
     camX: snap.cx,
     gameTime: snap.t,
     stageIndex,
@@ -843,8 +1004,8 @@ function frame(now) {
   if (screen === 'game') {
     tickAcc += dt;
     let n = 0;
-    while (tickAcc >= DT && n < 6) { simTick(); tickAcc -= DT; n++; }
-    if (tickAcc > DT * 6) tickAcc = 0;
+    while (tickAcc >= DT && n < 4) { simTick(); tickAcc -= DT; n++; }
+    if (tickAcc > DT * 4) tickAcc = 0;
   } else {
     tickAcc = 0;
   }

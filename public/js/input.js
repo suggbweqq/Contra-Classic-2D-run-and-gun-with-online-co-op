@@ -12,6 +12,7 @@ export class InputManager {
     this.keys = new Set();
     this.touch = { left: false, right: false, up: false, down: false, jump: false, shoot: false, special: false, crouch: false };
     this.edgeJump = false;
+    this.edgeShoot = false;
     this.edgeSpecial = false;
     this.stickActive = false;
     this.stickPointer = null;
@@ -38,6 +39,7 @@ export class InputManager {
     this.keys.clear();
     for (const k of Object.keys(this.touch)) this.touch[k] = false;
     this.edgeJump = false;
+    this.edgeShoot = false;
     this.edgeSpecial = false;
     this.stickActive = false;
     this.stickPointer = null;
@@ -64,6 +66,7 @@ export class InputManager {
       if (e.repeat) return;
       this.keys.add(e.code);
       if (e.code === 'Space' || e.code === 'KeyZ') this.edgeJump = true;
+      if (e.code === 'KeyJ' || e.code === 'KeyX') this.edgeShoot = true;
       if (e.code === 'KeyK' || e.code === 'KeyB') this.edgeSpecial = true;
     }
   }
@@ -105,7 +108,7 @@ export class InputManager {
         btn.classList.add('active');
         if (action === 'jump') { this.touch.jump = true; this.edgeJump = true; }
         else if (action === 'special') { this.touch.special = true; this.edgeSpecial = true; }
-        else if (action === 'shoot') this.touch.shoot = true;
+        else if (action === 'shoot') { this.touch.shoot = true; this.edgeShoot = true; }
         else if (action === 'crouch') this.touch.crouch = true;
       }, { passive: false });
       const release = (e) => {
@@ -195,10 +198,11 @@ export class InputManager {
     const up = k.has('ArrowUp') || k.has('KeyW') || t.up;
     const down = k.has('ArrowDown') || k.has('KeyS') || t.down || t.crouch;
     const jump = k.has('Space') || k.has('KeyZ') || t.jump;
-    const shoot = k.has('KeyJ') || k.has('KeyX') || t.shoot;
+    const shoot = k.has('KeyJ') || k.has('KeyX') || t.shoot || this.edgeShoot;
     const jumpPressed = this.edgeJump;
     const special = this.edgeSpecial;
     this.edgeJump = false;
+    this.edgeShoot = false;
     this.edgeSpecial = false;
     return {
       seq,

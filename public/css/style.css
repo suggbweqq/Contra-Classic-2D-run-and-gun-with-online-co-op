@@ -55,7 +55,7 @@ b { font-weight: 400; }
 
 /* ------------------------------------------------------------------ TOP BAR */
 #topbar {
-  flex: none; height: 38px; padding: 0 12px;
+  flex: none; height: 34px; padding: 0 10px;
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   border-bottom: 1px solid rgba(80, 110, 190, 0.25);
   background: linear-gradient(180deg, rgba(10, 16, 36, 0.95), rgba(6, 10, 22, 0.82));
@@ -63,6 +63,7 @@ b { font-weight: 400; }
   box-sizing: content-box;
   z-index: 10;
 }
+body[data-screen="game"] #topbar { height: 26px; padding-left: 8px; padding-right: 8px; }
 .brand { display: flex; align-items: baseline; gap: 8px; font-size: 11px; letter-spacing: 0.04em; white-space: nowrap; }
 .brand-contra { color: var(--yellow); text-shadow: 2px 2px 0 #9b1b1b; }
 .brand-classic { color: var(--cyan); font-size: 8px; text-shadow: 0 0 8px rgba(125, 249, 255, 0.55); }
@@ -96,14 +97,19 @@ b { font-weight: 400; }
   display: grid; align-items: center; justify-items: stretch;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "left stage right";
-  gap: 10px; padding: 8px 12px;
-  padding-left: max(12px, env(safe-area-inset-left));
-  padding-right: max(12px, env(safe-area-inset-right));
+  gap: 6px; padding: 4px 6px;
+  padding-left: max(6px, env(safe-area-inset-left));
+  padding-right: max(6px, env(safe-area-inset-right));
+}
+body[data-screen="game"] #play-area {
+  gap: 4px; padding: 2px 4px;
+  padding-left: max(4px, env(safe-area-inset-left));
+  padding-right: max(4px, env(safe-area-inset-right));
 }
 
 #stage-wrap {
   grid-area: stage; position: relative; width: 100%; height: 100%;
-  min-width: 0; min-height: 0; max-width: 1280px; margin: 0 auto;
+  min-width: 0; min-height: 0; margin: 0 auto;
   display: flex; align-items: center; justify-content: center;
 }
 
@@ -206,7 +212,7 @@ body.touch-on[data-screen="game"] .dock, body.touch-on[data-screen="pause"] .doc
   overflow: hidden;
 }
 .screen.active { display: flex; }
-.screen.modal { background: rgba(3, 5, 12, 0.72); backdrop-filter: blur(1px); }
+.screen.modal { background: rgba(3, 5, 12, 0.78); }
 
 /* ---------- TITLE ---------- */
 #scr-title {
@@ -383,22 +389,23 @@ body[data-screen="game"] #bottombar, body[data-screen="pause"] #bottombar, body[
 /* ------------------------------------------------------ SMALL / SHORT VIEWS */
 @media (max-height: 560px) {
   :root {
-    --joy: clamp(78px, 30vh, 118px);
-    --btn-main: clamp(50px, 20vh, 68px);
-    --btn-sub: clamp(42px, 16vh, 58px);
-    --dock-w: clamp(92px, 16vw, 146px);
+    --joy: clamp(72px, 26vh, 108px);
+    --btn-main: clamp(46px, 18vh, 62px);
+    --btn-sub: clamp(38px, 14vh, 52px);
+    --dock-w: clamp(78px, 12vw, 114px);
   }
-  #topbar { height: 30px; padding-left: 8px; padding-right: 8px; }
-  .brand { font-size: 9px; }
-  .brand-classic { font-size: 7px; }
-  .status { height: 22px; font-size: 6px; padding: 0 7px; }
-  #play-area { padding: 4px 8px; gap: 6px; padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
-  #dock-left { gap: 8px; }
-  .tbtn-crouch { height: 34px; }
-  .action-grid { gap: 7px; }
-  .topbtn { height: 22px; min-width: 30px; padding: 0 6px; font-size: 7px; }
-  .tbtn-ico { font-size: 16px; }
-  .tbtn-lbl { font-size: 6px; }
+  #topbar { height: 24px; padding-left: 8px; padding-right: 8px; }
+  body[data-screen="game"] #topbar { height: 22px; }
+  .brand { font-size: 8px; }
+  .brand-classic { font-size: 6px; }
+  .status { height: 20px; font-size: 6px; padding: 0 7px; }
+  #play-area { padding: 2px 4px; gap: 4px; padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); }
+  #dock-left { gap: 6px; }
+  .tbtn-crouch { height: 30px; }
+  .action-grid { gap: 5px; }
+  .topbtn { height: 20px; min-width: 28px; padding: 0 6px; font-size: 7px; }
+  .tbtn-ico { font-size: 15px; }
+  .tbtn-lbl { font-size: 5.5px; }
   #bottombar { display: none; }
 }
 
