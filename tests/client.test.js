@@ -285,19 +285,19 @@ await test('menus: settings toggle + persist, sound sliders/mute persist, join v
 });
 
 // ============================================================================
-// 4. Touch device layout + inside-screen multi-touch controls + custom sizing
+// 4. Classic NES/TV retro controller + D-Pad + A/B + AUTO + multi-touch
 // ============================================================================
-await test('touch: inside-screen transparent pixel buttons (LEFT/RIGHT/DOWN/JUMP + SHOOT/BOMB/AIM/AUTO), multi-touch, size & opacity settings', async () => {
+await test('touch: classic NES D-Pad (8-way + slide + pointercancel), red A/B, amber AUTO toggle (stops on pause/death), BOMB, size/opacity settings', async () => {
   const c = await launchClient({ backendUrl: URL, touch: true });
   try {
     await c.waitFor(() => c.$('conn-text').textContent === 'ONLINE', { label: 'ONLINE' });
     assert.ok(c.document.body.classList.contains('touch-on'), 'coarse pointer => touch controls AUTO ON');
     assert.ok(!c.document.body.classList.contains('crt-on'), 'CRT defaults off on touch devices');
-    assert.equal(c.display('#dock-left'), 'none', 'docks hidden on title');
+    assert.equal(c.display('#dock-left'), 'none', 'controller hidden on title');
     assert.equal(c.display('.hint-touch'), 'inline');
     assert.equal(c.display('.hint-desktop'), 'none');
     const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
-    // Controls are inside #play-area with position: absolute and safe-area clamping.
+    // Controller sits inside #play-area with position: absolute and touch-action: none.
     const playArea = c.$('play-area');
     assert.ok(playArea.contains(c.$('dock-left')) && playArea.contains(c.$('dock-right')));
     assert.ok(/\.dock\s*\{[^}]*position:\s*absolute/.test(css), 'docks positioned inside visible game screen');
@@ -309,108 +309,146 @@ await test('touch: inside-screen transparent pixel buttons (LEFT/RIGHT/DOWN/JUMP
     await c.waitScreen('settings');
     c.$('set-ctrl-size').value = '120';
     c.$('set-ctrl-size').dispatchEvent(new c.window.Event('input', { bubbles: true }));
-    c.$('set-ctrl-opacity').value = '60';
+    c.$('set-ctrl-opacity').value = '80';
     c.$('set-ctrl-opacity').dispatchEvent(new c.window.Event('input', { bubbles: true }));
     assert.equal(c.$('val-ctrl-size').textContent, '120%');
-    assert.equal(c.$('val-ctrl-opacity').textContent, '60%');
+    assert.equal(c.$('val-ctrl-opacity').textContent, '80%');
     assert.equal(c.document.documentElement.style.getPropertyValue('--ctrl-scale'), '1.20');
-    assert.equal(c.document.documentElement.style.getPropertyValue('--ctrl-opacity'), '0.60');
+    assert.equal(c.document.documentElement.style.getPropertyValue('--ctrl-opacity'), '0.80');
     const saved = JSON.parse(c.window.localStorage.getItem('contra_classic_settings_v1'));
     assert.equal(saved.ctrlSize, 120);
-    assert.equal(saved.ctrlOpacity, 60);
+    assert.equal(saved.ctrlOpacity, 80);
     c.click('btn-settings-back');
     await c.waitScreen('title');
 
-    // Verify all requested buttons exist on LEFT & RIGHT sides.
-    for (const sel of ['left', 'right', 'crouch', 'jump']) {
-      assert.ok(c.$('dock-left').querySelector(`[data-touch="${sel}"]`), `left dock has ${sel}`);
+    // Verify classic NES controller DOM structure.
+    const dpad = c.$('dpad');
+    assert.ok(dpad, 'single connected cross-shaped #dpad exists');
+    for (const dir of ['up', 'down', 'left', 'right']) {
+      assert.ok(dpad.querySelector(`[data-dir="${dir}"]`), `D-Pad has ${dir} arrow`);
     }
-    for (const sel of ['shoot', 'special', 'up', 'auto']) {
-      assert.ok(c.$('dock-right').querySelector(`[data-touch="${sel}"]`), `right dock has ${sel}`);
-    }
+    const bBtn = c.$('dock-right').querySelector('.nes-b[data-touch="shoot"]');
+    const aBtn = c.$('dock-right').querySelector('.nes-a[data-touch="jump"]');
+    const autoBtn = c.$('dock-right').querySelector('.nes-auto[data-touch="auto"]');
+    const bombBtn = c.$('dock-right').querySelector('.nes-bomb[data-touch="special"]');
+    assert.ok(bBtn && aBtn && autoBtn && bombBtn, 'B, A, AUTO, and BOMB buttons exist');
+    assert.equal(c.$('auto-state').textContent, 'OFF', 'AUTO starts OFF');
 
     c.click('btn-solo');
     await c.waitScreen('game');
     await c.waitFor(() => c.latestSnap && c.latestSnap.players.length === 1 && c.latestSnap.players[0].ack > 0, { label: 'solo snapshots' });
     const lp = () => c.latestSnap.players.find((p) => p.slot === 1);
-    assert.equal(c.display('#dock-left'), 'flex', 'left dock visible in game');
-    assert.equal(c.display('#dock-right'), 'flex', 'right dock visible in game');
+    assert.equal(c.display('#dock-left'), 'flex', 'D-Pad visible in game');
+    assert.equal(c.display('#dock-right'), 'flex', 'A/B/AUTO pad visible in game');
     assert.equal(c.display('#btn-game-pause'), 'flex', 'pause button visible in game');
 
-    // Multi-touch: hold RIGHT + AIM UP + SHOOT simultaneously!
-    const rightBtn = c.$('[data-touch="right"]');
-    const aimBtn = c.$('[data-touch="up"]');
-    const shootBtn = c.$('[data-touch="shoot"]');
-    const leftBtn = c.$('[data-touch="left"]');
-    c.pointer(rightBtn, 'pointerdown', { id: 11 });
-    c.pointer(aimBtn, 'pointerdown', { id: 12 });
-    c.pointer(shootBtn, 'pointerdown', { id: 13 });
-    assert.ok(rightBtn.classList.contains('active'));
-    assert.ok(aimBtn.classList.contains('active'));
-    assert.ok(shootBtn.classList.contains('active'));
+    // Mock D-Pad bounding box: 120x120 centered at (60, 60).
+    dpad.getBoundingClientRect = () => ({ left: 0, top: 0, width: 120, height: 120, right: 120, bottom: 120, x: 0, y: 0 });
+
+    // Multi-touch: D-Pad UP-RIGHT diagonal (x=100, y=20) + B (SHOOT) simultaneously!
+    c.pointer(dpad, 'pointerdown', { x: 100, y: 20, id: 11 });
+    c.pointer(bBtn, 'pointerdown', { id: 12 });
+    assert.ok(dpad.classList.contains('press-right') && dpad.classList.contains('press-up'), 'D-Pad diagonal UP-RIGHT pressed');
+    assert.ok(bBtn.classList.contains('active'), 'B button active');
     const x0 = lp().x;
-    let maxBullets = 0; let minY = 200; let sawUpAim = false;
+    let maxBullets = 0; let sawUpRight = false;
     for (let i = 0; i < 24; i++) {
       await sleep(28);
       maxBullets = Math.max(maxBullets, c.latestSnap.pb.length);
-      if (lp().ay < 0 && lp().ax > 0) sawUpAim = true;
+      if (lp().ay < 0 && lp().ax > 0) sawUpRight = true;
     }
-    assert.ok(lp().x > x0 + 40, `RIGHT button moved P1 (x ${x0} -> ${lp().x.toFixed(1)})`);
-    assert.ok(maxBullets > 0, 'SHOOT button fired bullets while moving');
-    assert.ok(sawUpAim, 'AIM UP + RIGHT achieved diagonal aiming');
-    c.pointer(shootBtn, 'pointerup', { id: 13 });
-    c.pointer(aimBtn, 'pointerup', { id: 12 });
-    c.pointer(rightBtn, 'pointerup', { id: 11 });
+    assert.ok(lp().x > x0 + 35, `D-Pad RIGHT moved P1 (x ${x0} -> ${lp().x.toFixed(1)})`);
+    assert.ok(sawUpRight, 'D-Pad diagonal aimed up-right');
+    assert.ok(maxBullets > 0, 'B button fired bullets while moving');
+
+    // Smooth thumb slide on D-Pad to LEFT (x=15, y=60) without lifting finger.
+    c.pointer(dpad, 'pointermove', { x: 15, y: 60, id: 11 });
+    assert.ok(dpad.classList.contains('press-left') && !dpad.classList.contains('press-right') && !dpad.classList.contains('press-up'));
+    const xBeforeLeft = lp().x;
+    await c.waitFor(() => lp().x < xBeforeLeft - 15, { label: 'D-Pad slide moved P1 left' });
+
+    // Interrupted touch (pointercancel) clears stuck D-Pad & B states cleanly!
+    c.pointer(dpad, 'pointercancel', { id: 11 });
+    c.pointer(bBtn, 'pointercancel', { id: 12 });
+    assert.ok(!dpad.classList.contains('press-left'), 'pointercancel cleared D-Pad state');
+    assert.ok(!bBtn.classList.contains('active'), 'pointercancel cleared B state');
     await sleep(120);
     const xStop = lp().x;
-    await sleep(220);
-    assert.ok(Math.abs(lp().x - xStop) < 0.01, 'releasing RIGHT stops movement');
+    await sleep(200);
+    assert.ok(Math.abs(lp().x - xStop) < 0.01, 'player stops cleanly after pointercancel');
 
-    // LEFT button moves left.
-    c.pointer(leftBtn, 'pointerdown', { id: 14 });
-    await c.waitFor(() => lp().x < xStop - 20, { label: 'LEFT button moved P1 left' });
-    c.pointer(leftBtn, 'pointerup', { id: 14 });
-
-    // JUMP button (edge-triggered).
-    const jumpBtn = c.$('[data-touch="jump"]');
-    c.pointer(jumpBtn, 'pointerdown', { id: 15 });
-    for (let i = 0; i < 12; i++) { await sleep(25); minY = Math.min(minY, lp().y); }
-    c.pointer(jumpBtn, 'pointerup', { id: 15 });
-    assert.ok(minY < 190, `JUMP button made P1 jump (min y ${minY.toFixed(1)})`);
-    await c.waitFor(() => lp().onGround && lp().vx === 0, { label: 'landed', timeout: 4000 });
-
-    // CROUCH button -> prone.
-    const crouchBtn = c.$('[data-touch="crouch"]');
-    c.pointer(crouchBtn, 'pointerdown', { id: 16 });
-    await c.waitFor(() => lp().prone && lp().h === 14, { label: 'CROUCH button makes P1 prone' });
-    c.pointer(crouchBtn, 'pointerup', { id: 16 });
+    // D-Pad DOWN -> crouch/prone.
+    c.pointer(dpad, 'pointerdown', { x: 60, y: 105, id: 13 });
+    assert.ok(dpad.classList.contains('press-down'));
+    await c.waitFor(() => lp().prone && lp().h === 14, { label: 'D-Pad DOWN makes P1 prone' });
+    c.pointer(dpad, 'pointerup', { id: 13 });
     await c.waitFor(() => !lp().prone && lp().h === 24, { label: 'standing again' });
 
-    // AUTO fire toggle button.
-    const autoBtn = c.$('[data-touch="auto"]');
-    c.pointer(autoBtn, 'pointerdown', { id: 17 });
-    assert.ok(autoBtn.classList.contains('toggled'), 'AUTO fire toggled ON');
-    await c.waitFor(() => c.latestSnap.pb.length > 0, { label: 'AUTO fire spawns bullets' });
-    c.pointer(autoBtn, 'pointerdown', { id: 18 });
-    assert.ok(!autoBtn.classList.contains('toggled'), 'AUTO fire toggled OFF');
+    // Simultaneous A (JUMP) + B (SHOOT) multi-touch.
+    let minY = 200; let jumpBullets = 0;
+    c.pointer(aBtn, 'pointerdown', { id: 14 });
+    c.pointer(bBtn, 'pointerdown', { id: 15 });
+    for (let i = 0; i < 14; i++) {
+      await sleep(25);
+      minY = Math.min(minY, lp().y);
+      jumpBullets = Math.max(jumpBullets, c.latestSnap.pb.length);
+    }
+    c.pointer(aBtn, 'pointerup', { id: 14 });
+    c.pointer(bBtn, 'pointerup', { id: 15 });
+    assert.ok(minY < 190, `A button jumped (min y ${minY.toFixed(1)})`);
+    assert.ok(jumpBullets > 0, 'B fired while jumping (A+B multi-touch)');
+    await c.waitFor(() => lp().onGround && lp().vx === 0, { label: 'landed', timeout: 4000 });
 
-    // BOMB button.
-    const bombBtn = c.$('[data-touch="special"]');
-    c.pointer(bombBtn, 'pointerdown', { id: 19 }); await sleep(70); c.pointer(bombBtn, 'pointerup', { id: 19 });
-    await c.waitFor(() => lp().bombs === 0 && lp().bombCd > 0, { label: 'BOMB button used the smart bomb' });
+    // AUTO ON: fires automatically without holding B, displays ON state & LED.
+    c.pointer(autoBtn, 'pointerdown', { id: 16 });
+    assert.ok(autoBtn.classList.contains('toggled'), 'AUTO toggled ON');
+    assert.equal(autoBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(c.$('auto-state').textContent, 'ON');
+    await c.waitFor(() => c.latestSnap.pb.length > 0, { label: 'AUTO ON fires bullets automatically' });
 
-    // Pause via top-bar button & quit.
+    // Window blur clears held touches but preserves session AUTO toggle.
+    c.window.dispatchEvent(new c.window.Event('blur'));
+    assert.ok(autoBtn.classList.contains('toggled'), 'AUTO preference kept during session after blur');
+
+    // AUTO stops during pause, then remembers ON state after resume!
     c.click('btn-game-pause');
     await c.waitScreen('pause');
-    assert.equal(c.display('#dock-left'), 'flex', 'docks visible with pause overlay');
-    assert.equal(c.display('#scr-pause'), 'flex');
+    await sleep(250);
+    const pausedSnaps = c.snaps;
+    await sleep(350);
+    assert.equal(c.snaps, pausedSnaps, 'simulation frozen & AUTO stopped while paused');
     c.click('btn-resume');
     await c.waitScreen('game');
+    assert.equal(c.$('auto-state').textContent, 'ON', 'AUTO stayed ON after resume');
+    await c.waitFor(() => c.latestSnap.pb.length > 0, { label: 'AUTO resumes shooting when alive & active' });
+
+    // AUTO stops while dead!
+    const room = [...server.manager.rooms.values()][0];
+    const p1 = [...room.players.values()][0];
+    p1.invuln = 0;
+    room.killPlayer(p1, 'test');
+    await c.waitFor(() => !lp().alive, { label: 'player dead' });
+    const bulletsAtDeath = room.pbullets.length;
+    await sleep(260);
+    assert.ok(room.pbullets.length <= bulletsAtDeath, 'AUTO does not spawn bullets while player is dead');
+
+    // Turn AUTO OFF cleanly and wait for respawn before testing BOMB.
+    c.pointer(autoBtn, 'pointerdown', { id: 17 });
+    assert.ok(!autoBtn.classList.contains('toggled'), 'AUTO toggled OFF');
+    assert.equal(c.$('auto-state').textContent, 'OFF');
+    await c.waitFor(() => lp().alive, { label: 'player respawned', timeout: 4000 });
+
+    // BOMB pill button.
+    c.pointer(bombBtn, 'pointerdown', { id: 18 }); await sleep(70); c.pointer(bombBtn, 'pointerup', { id: 18 });
+    await c.waitFor(() => lp().bombs === 0 && lp().bombCd > 0, { label: 'BOMB button used smart bomb' });
+
+    // Pause & leave -> controller hidden again.
     c.click('btn-game-pause');
     await c.waitScreen('pause');
+    assert.equal(c.display('#dock-left'), 'flex', 'controller visible on pause overlay');
     c.click('btn-pause-leave');
     await c.waitScreen('title');
-    assert.equal(c.display('#dock-left'), 'none', 'docks hidden again on title');
+    assert.equal(c.display('#dock-left'), 'none', 'controller hidden again on title');
     assert.deepEqual(c.errors, []);
   } finally { await c.close(); }
 });

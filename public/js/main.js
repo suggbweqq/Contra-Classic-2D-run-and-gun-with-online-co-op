@@ -79,7 +79,7 @@ function setMsg(node, text, cls = '') {
 // ------------------------------------------------------------------ persisted
 const DEFAULT_SETTINGS = {
   touch: 'auto', shake: true, crt: true, fps: false,
-  ctrlSize: 100, ctrlOpacity: 75,
+  ctrlSize: 100, ctrlOpacity: 90,
   selectedStage: 0, difficulty: 'medium',
 };
 const DEFAULT_AUDIO = { music: 0.55, sfx: 0.75, muted: false };
@@ -323,6 +323,7 @@ function layout() {
     el.canvas.width = VIEW_W;
     el.canvas.height = VIEW_H;
   }
+  input.invalidateLayout();
 }
 function scheduleLayout() {
   if (layoutRaf) return;
@@ -1141,7 +1142,12 @@ function handleGameEvent(ev, snap) {
     case 'hurt': audio.sfx('hurt'); break;
     case 'death':
       audio.sfx('death');
-      if (ev.slot === localSlot) { pendingInputs = []; resetPredictedCombat(); if (predicted) predicted.alive = false; }
+      if (ev.slot === localSlot) {
+        pendingInputs = [];
+        resetPredictedCombat();
+        input.setAutoAllowed(false);
+        if (predicted) predicted.alive = false;
+      }
       break;
     case 'respawn': audio.sfx('respawn'); break;
     case 'pickup':
@@ -1187,11 +1193,16 @@ function handleGameEvent(ev, snap) {
 }
 
 function simTick() {
-  if (screen !== 'game' || !lastSnap) return;
+  if (screen !== 'game' || !lastSnap) {
+    input.setAutoAllowed(false);
+    return;
+  }
   if (lastSnap.ph !== 'playing') {
+    input.setAutoAllowed(false);
     input.edgeJump = false; input.edgeShoot = false; input.edgeSpecial = false;
     return;
   }
+  input.setAutoAllowed(!pausedLocal && !!(predicted && predicted.alive));
   if (localFireCooldown > 0) localFireCooldown = Math.max(0, localFireCooldown - DT);
   updatePredictedBullets(DT, lastSnap.cx);
   const packet = input.sample(inputSeq + 1);

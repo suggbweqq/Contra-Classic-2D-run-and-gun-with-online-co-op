@@ -26,10 +26,10 @@
   --green: #7dff9a;
   --u: 1px;
   --ctrl-scale: 1;
-  --ctrl-opacity: 0.75;
-  --btn-move: calc(clamp(46px, 11vw, 62px) * var(--ctrl-scale));
-  --btn-main: calc(clamp(54px, 13vw, 72px) * var(--ctrl-scale));
-  --btn-sub: calc(clamp(42px, 10vw, 56px) * var(--ctrl-scale));
+  --ctrl-opacity: 0.90;
+  --dpad-size: calc(clamp(108px, 27vw, 134px) * var(--ctrl-scale));
+  --ab-size: calc(clamp(54px, 13.5vw, 66px) * var(--ctrl-scale));
+  --auto-h: calc(clamp(30px, 7.2vw, 36px) * var(--ctrl-scale));
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -146,17 +146,15 @@ body.is-fullscreen #stage-frame { border-radius: 0; box-shadow: none; }
 }
 body.crt-on[data-screen="game"] #crt, body.crt-on[data-screen="pause"] #crt, body.crt-on[data-screen="result"] #crt { display: block; }
 
-/* ------------------------------------------- INSIDE-SCREEN TOUCH CONTROLS */
+/* ----------------------------------- CLASSIC NES / TV RETRO CONTROLLER */
 .dock {
   display: none;
   position: absolute;
   bottom: max(10px, env(safe-area-inset-bottom));
   z-index: 7;
   touch-action: none;
-  flex-direction: column;
-  gap: 8px;
   opacity: var(--ctrl-opacity);
-  max-width: 48%;
+  max-width: 49%;
   pointer-events: none;
 }
 body.touch-on[data-screen="game"] .dock,
@@ -164,51 +162,295 @@ body.touch-on[data-screen="pause"] .dock { display: flex; }
 
 #dock-left {
   left: max(10px, env(safe-area-inset-left));
-  align-items: flex-start;
+  align-items: flex-end;
 }
 #dock-right {
   right: max(10px, env(safe-area-inset-right));
   align-items: flex-end;
 }
 
-.pad-row {
+.nes-shell {
+  pointer-events: auto;
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
+  flex-direction: column;
+  align-items: center;
+  padding: calc(8px * var(--ctrl-scale)) calc(10px * var(--ctrl-scale));
+  border-radius: calc(14px * var(--ctrl-scale));
+  background: linear-gradient(180deg, #3a3f4a 0%, #242830 48%, #181b21 100%);
+  border: 2px solid #525968;
+  box-shadow:
+    0 5px 0 #0a0c10,
+    0 8px 18px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.55);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.nes-pad-shell { gap: calc(4px * var(--ctrl-scale)); }
+.nes-plate-label {
+  font-size: calc(5px * var(--ctrl-scale));
+  letter-spacing: 0.14em;
+  color: #a9b2c2;
+  text-shadow: 0 1px 0 #000;
   pointer-events: none;
 }
 
-.tbtn {
-  pointer-events: auto;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  padding: 0; cursor: pointer; touch-action: none;
-  border-radius: 8px;
-  border: 2px solid rgba(255, 255, 255, 0.45);
-  background: rgba(12, 22, 48, 0.48);
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
-  transition: transform 0.04s, background-color 0.04s, border-color 0.04s;
-  -webkit-user-select: none; user-select: none;
-  flex: none;
+/* Connected cross-shaped D-Pad */
+.dpad {
+  position: relative;
+  width: var(--dpad-size);
+  height: var(--dpad-size);
+  touch-action: none;
+  cursor: pointer;
 }
-.tbtn:active, .tbtn.active {
-  transform: translateY(2px) scale(0.95);
-  border-color: var(--yellow);
-  background: rgba(255, 227, 106, 0.34);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+.dpad-socket {
+  position: absolute;
+  inset: 4%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, #12141a 0%, #1d2129 72%, #2f3540 100%);
+  border: 1.5px solid #0d0f14;
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.12);
+  pointer-events: none;
 }
-.tbtn-ico { font-family: ui-monospace, 'Segoe UI Symbol', sans-serif; font-size: calc(18px * var(--ctrl-scale)); line-height: 1; pointer-events: none; }
-.tbtn-lbl { font-family: 'Press Start 2P', monospace; font-size: calc(5.5px * var(--ctrl-scale)); letter-spacing: 0.04em; pointer-events: none; }
+.dpad-cross {
+  position: absolute;
+  inset: 7%;
+  pointer-events: none;
+  transition: transform 0.05s ease-out;
+  will-change: transform;
+}
+.dpad.press-up .dpad-cross { transform: translateY(-2px); }
+.dpad.press-down .dpad-cross { transform: translateY(2px); }
+.dpad.press-left .dpad-cross { transform: translateX(-2px); }
+.dpad.press-right .dpad-cross { transform: translateX(2px); }
+.dpad.press-up.press-left .dpad-cross { transform: translate(-1.5px, -1.5px); }
+.dpad.press-up.press-right .dpad-cross { transform: translate(1.5px, -1.5px); }
+.dpad.press-down.press-left .dpad-cross { transform: translate(-1.5px, 1.5px); }
+.dpad.press-down.press-right .dpad-cross { transform: translate(1.5px, 1.5px); }
 
-.tbtn.move { width: var(--btn-move); height: var(--btn-move); background: rgba(20, 42, 86, 0.46); border-color: rgba(125, 249, 255, 0.52); }
-.tbtn.jump { width: var(--btn-sub); height: var(--btn-sub); background: rgba(28, 92, 178, 0.48); border-color: rgba(125, 210, 255, 0.58); }
-.tbtn.crouch { width: var(--btn-sub); height: var(--btn-sub); background: rgba(54, 72, 128, 0.48); border-color: rgba(180, 200, 255, 0.5); }
-.tbtn.aim { width: var(--btn-sub); height: var(--btn-sub); background: rgba(28, 124, 96, 0.48); border-color: rgba(125, 255, 190, 0.55); }
-.tbtn.auto { width: var(--btn-sub); height: var(--btn-sub); background: rgba(96, 54, 148, 0.48); border-color: rgba(215, 165, 255, 0.52); }
-.tbtn.auto.toggled { border-color: var(--yellow); background: rgba(255, 180, 40, 0.48); color: #fff8c8; }
-.tbtn.special { width: var(--btn-sub); height: var(--btn-sub); background: rgba(176, 40, 118, 0.5); border-color: rgba(255, 150, 210, 0.58); }
-.tbtn.shoot { width: var(--btn-main); height: var(--btn-main); border-radius: 50%; background: rgba(224, 96, 26, 0.54); border-color: rgba(255, 218, 120, 0.72); }
-.tbtn.shoot:active, .tbtn.shoot.active { background: rgba(255, 164, 48, 0.72); border-color: #fff; }
+.dpad-arm {
+  position: absolute;
+  background: linear-gradient(180deg, #3a3f4a 0%, #23272f 65%, #15181e 100%);
+  border: 2px solid #0e1015;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.55),
+    0 3px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.dpad-h {
+  left: 0; right: 0; top: 32%; height: 36%;
+  border-radius: calc(7px * var(--ctrl-scale));
+}
+.dpad-v {
+  top: 0; bottom: 0; left: 32%; width: 36%;
+  border-radius: calc(7px * var(--ctrl-scale));
+}
+/* Seamless inner bridge covering the center border cross */
+.dpad-center {
+  position: absolute;
+  left: 33.5%; right: 33.5%; top: 33.5%; bottom: 33.5%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #161920 0%, #22262e 65%, #2f3540 100%);
+  border: 1.5px solid #14171d;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.78);
+  pointer-events: none;
+}
+
+.dpad-dir {
+  position: absolute;
+  font-family: ui-monospace, 'Segoe UI Symbol', sans-serif;
+  font-size: calc(13px * var(--ctrl-scale));
+  line-height: 1;
+  color: #8f98a8;
+  text-shadow: 0 1px 0 #000;
+  pointer-events: none;
+  transition: color 0.04s;
+}
+.dpad-up { top: 8%; left: 50%; transform: translateX(-50%); }
+.dpad-down { bottom: 8%; left: 50%; transform: translateX(-50%); }
+.dpad-left { left: 8%; top: 50%; transform: translateY(-50%); }
+.dpad-right { right: 8%; top: 50%; transform: translateY(-50%); }
+.dpad-dir.on {
+  color: var(--yellow);
+  text-shadow: 0 0 6px rgba(255, 227, 106, 0.85), 0 1px 0 #000;
+}
+
+/* Right Action Controller Shell */
+.nes-action-shell {
+  gap: calc(8px * var(--ctrl-scale));
+  padding: calc(8px * var(--ctrl-scale)) calc(12px * var(--ctrl-scale)) calc(10px * var(--ctrl-scale));
+}
+
+.nes-util-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--ctrl-scale));
+}
+
+/* Retro SELECT-style BOMB pill */
+.nes-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5px * var(--ctrl-scale));
+  height: var(--auto-h);
+  padding: 0 calc(9px * var(--ctrl-scale));
+  border-radius: 999px;
+  background: linear-gradient(180deg, #4b515e, #2b2f38);
+  border: 2px solid #12151a;
+  box-shadow: 0 3px 0 #0b0d11, inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  color: #eef3ff;
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.04s, background-color 0.04s;
+}
+.pill-cap {
+  width: calc(8px * var(--ctrl-scale));
+  height: calc(8px * var(--ctrl-scale));
+  border-radius: 50%;
+  background: #e0463a;
+  border: 1px solid #59110c;
+  pointer-events: none;
+}
+.pill-lbl {
+  font-family: 'Press Start 2P', monospace;
+  font-size: calc(5.5px * var(--ctrl-scale));
+  letter-spacing: 0.05em;
+  pointer-events: none;
+}
+.nes-pill:active, .nes-pill.active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #0b0d11;
+  background: linear-gradient(180deg, #62404a, #3a1f28);
+  border-color: #ff7a68;
+}
+
+/* Amber / Orange AUTO toggle with LED ON/OFF indicator */
+.nes-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5px * var(--ctrl-scale));
+  height: var(--auto-h);
+  padding: 0 calc(9px * var(--ctrl-scale));
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f0a42a 0%, #c9720e 58%, #8f4704 100%);
+  border: 2px solid #3f1d00;
+  box-shadow:
+    0 3px 0 #1f0e00,
+    inset 0 1.5px 0 rgba(255, 244, 196, 0.55),
+    inset 0 -2px 0 rgba(80, 32, 0, 0.45);
+  color: #241000;
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.04s, border-color 0.06s;
+}
+.nes-auto:active { transform: translateY(2px); box-shadow: 0 1px 0 #1f0e00; }
+.nes-auto.toggled {
+  background: linear-gradient(180deg, #ffd154 0%, #f59418 58%, #ba5d06 100%);
+  border-color: #fff2b2;
+  box-shadow:
+    0 2px 0 #1f0e00,
+    0 0 10px rgba(255, 192, 64, 0.55),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
+}
+.auto-led {
+  width: calc(8px * var(--ctrl-scale));
+  height: calc(8px * var(--ctrl-scale));
+  border-radius: 50%;
+  background: #3d220a;
+  border: 1.5px solid #1a0d00;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+  flex: none;
+  pointer-events: none;
+}
+.nes-auto.toggled .auto-led {
+  background: #7dff9a;
+  border-color: #0e4a1f;
+  box-shadow: 0 0 7px #7dff9a;
+}
+.auto-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.08;
+  pointer-events: none;
+}
+.auto-lbl {
+  font-family: 'Press Start 2P', monospace;
+  font-size: calc(5.2px * var(--ctrl-scale));
+  letter-spacing: 0.04em;
+  color: #241000;
+}
+.auto-state {
+  font-family: 'Press Start 2P', monospace;
+  font-size: calc(4.2px * var(--ctrl-scale));
+  color: #4f2600;
+}
+.nes-auto.toggled .auto-state { color: #0c3d18; }
+
+/* Classic angled red circular B & A action buttons */
+.nes-ab-row {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(12px * var(--ctrl-scale));
+}
+.nes-ab-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(3px * var(--ctrl-scale));
+}
+.nes-slot-a { margin-bottom: calc(9px * var(--ctrl-scale)); }
+
+.nes-ab {
+  position: relative;
+  width: var(--ab-size);
+  height: var(--ab-size);
+  border-radius: 50%;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: none;
+  border: 3px solid #16181f;
+  background: radial-gradient(circle at 34% 28%, #ff6b5b 0%, #e02c22 44%, #a8150f 80%, #700a06 100%);
+  box-shadow:
+    0 5px 0 #140808,
+    0 7px 12px rgba(0, 0, 0, 0.55),
+    inset 0 3px 4px rgba(255, 220, 210, 0.42),
+    inset 0 -4px 6px rgba(60, 0, 0, 0.45);
+  color: #fff6f2;
+  text-shadow: 0 2px 0 #590603;
+  transition: transform 0.04s ease-out;
+  will-change: transform;
+}
+.nes-ab:active, .nes-ab.active {
+  transform: translateY(3px) scale(0.95);
+  background: radial-gradient(circle at 36% 32%, #ff8a7a 0%, #f0382d 46%, #8f100b 84%, #5c0704 100%);
+  box-shadow:
+    0 1px 0 #140808,
+    0 2px 6px rgba(0, 0, 0, 0.5),
+    inset 0 3px 6px rgba(0, 0, 0, 0.35);
+}
+.ab-letter {
+  font-family: 'Press Start 2P', monospace;
+  font-size: calc(16px * var(--ctrl-scale));
+  line-height: 1;
+  pointer-events: none;
+}
+.ab-sub {
+  font-family: 'Press Start 2P', monospace;
+  font-size: calc(4.8px * var(--ctrl-scale));
+  letter-spacing: 0.08em;
+  color: #e6c6c2;
+  text-shadow: 0 1px 0 #000;
+  pointer-events: none;
+}
 
 /* ------------------------------------------------------------------ OVERLAY */
 #overlay { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
@@ -512,9 +754,9 @@ body[data-screen="game"] #bottombar, body[data-screen="pause"] #bottombar, body[
 /* ------------------------------------------------------ SHORT / LANDSCAPE */
 @media (max-height: 560px) {
   :root {
-    --btn-move: calc(clamp(44px, 14vh, 58px) * var(--ctrl-scale));
-    --btn-main: calc(clamp(50px, 17vh, 66px) * var(--ctrl-scale));
-    --btn-sub: calc(clamp(38px, 12vh, 50px) * var(--ctrl-scale));
+    --dpad-size: calc(clamp(96px, 31vh, 128px) * var(--ctrl-scale));
+    --ab-size: calc(clamp(48px, 16vh, 62px) * var(--ctrl-scale));
+    --auto-h: calc(clamp(26px, 8.2vh, 34px) * var(--ctrl-scale));
   }
   #topbar { height: 24px; padding-left: 8px; padding-right: 8px; }
   body[data-screen="game"] #topbar { height: 22px; }
@@ -522,32 +764,32 @@ body[data-screen="game"] #bottombar, body[data-screen="pause"] #bottombar, body[
   .brand-classic { font-size: 6px; }
   .status { height: 19px; font-size: 5.5px; padding: 0 6px; }
   .topbtn, .topfs { height: 19px; min-width: 24px; font-size: 7px; padding: 0 5px; }
-  .dock { bottom: max(6px, env(safe-area-inset-bottom)); gap: 5px; }
+  .dock { bottom: max(6px, env(safe-area-inset-bottom)); }
   #dock-left { left: max(8px, env(safe-area-inset-left)); }
   #dock-right { right: max(8px, env(safe-area-inset-right)); }
-  .pad-row { gap: 5px; }
   #bottombar { display: none; }
 }
 
 /* Portrait phones (including Samsung Galaxy A04e 360x800):
-   keep the 16:9 game clearly visible above while touch buttons stay cleanly
-   inside the bottom of the visible viewport without overlapping the player. */
+   keep the 16:9 game clearly visible above while the classic NES controller
+   sits cleanly inside the bottom of the visible viewport. */
 @media (orientation: portrait) {
   :root {
-    --btn-move: calc(clamp(46px, 13.5vw, 60px) * var(--ctrl-scale));
-    --btn-main: calc(clamp(54px, 16vw, 72px) * var(--ctrl-scale));
-    --btn-sub: calc(clamp(42px, 12vw, 56px) * var(--ctrl-scale));
+    --dpad-size: calc(clamp(108px, 31vw, 134px) * var(--ctrl-scale));
+    --ab-size: calc(clamp(50px, 15vw, 64px) * var(--ctrl-scale));
+    --auto-h: calc(clamp(28px, 7.6vw, 34px) * var(--ctrl-scale));
   }
   body.touch-on[data-screen="game"] #stage-wrap,
   body.touch-on[data-screen="pause"] #stage-wrap {
     align-items: flex-start;
-    padding-top: 12px;
-    padding-bottom: 138px;
+    padding-top: 10px;
+    padding-bottom: 168px;
   }
-  .dock { bottom: max(12px, env(safe-area-inset-bottom)); gap: 7px; }
-  #dock-left { left: max(8px, env(safe-area-inset-left)); }
-  #dock-right { right: max(8px, env(safe-area-inset-right)); }
-  .pad-row { gap: 6px; }
+  .dock { bottom: max(10px, env(safe-area-inset-bottom)); }
+  #dock-left { left: max(6px, env(safe-area-inset-left)); }
+  #dock-right { right: max(6px, env(safe-area-inset-right)); }
+  .nes-shell { padding: calc(6px * var(--ctrl-scale)) calc(8px * var(--ctrl-scale)); }
+  .nes-ab-row { gap: calc(8px * var(--ctrl-scale)); }
   .stage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .diff-cards { grid-template-columns: 1fr; }
 }

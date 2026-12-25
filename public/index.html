@@ -125,8 +125,8 @@
                   </div>
                   <div class="row slider-row">
                     <span>BTN OPACITY</span>
-                    <input id="set-ctrl-opacity" class="slider" type="range" min="25" max="100" step="5" value="75" aria-label="Touch button opacity">
-                    <span id="val-ctrl-opacity" class="slider-val">75%</span>
+                    <input id="set-ctrl-opacity" class="slider" type="range" min="25" max="100" step="5" value="90" aria-label="Touch button opacity">
+                    <span id="val-ctrl-opacity" class="slider-val">90%</span>
                   </div>
                   <div class="row"><span>SCREEN SHAKE</span><button id="set-shake" class="btn small" type="button">ON</button></div>
                   <div class="row"><span>CRT SCANLINES</span><button id="set-crt" class="btn small" type="button">ON</button></div>
@@ -135,7 +135,7 @@
                 </div>
                 <div class="controls-help">
                   <div><b>PC:</b> ARROWS / WASD MOVE·AIM · SPACE JUMP · J SHOOT · K BOMB · ESC PAUSE</div>
-                  <div><b>TOUCH:</b> LEFT (◀ ▶ ▼ JUMP) · RIGHT (SHOOT / BOMB / AIM ▲ / AUTO) — ALL INSIDE SCREEN</div>
+                  <div><b>TOUCH:</b> LEFT D-PAD (MOVE·AIM·CROUCH) · RIGHT B (SHOOT) / A (JUMP) / AUTO / BOMB</div>
                   <div>DROP THROUGH ONE-WAY PLATFORMS: HOLD DOWN + JUMP. PRONE UNDER HIGH SHOTS: HOLD DOWN.</div>
                 </div>
                 <div class="panel-btns">
@@ -231,43 +231,55 @@
         </div>
       </div>
 
-      <!-- LEFT INSIDE OVERLAY: LEFT / RIGHT / DOWN-CROUCH / JUMP -->
-      <aside id="dock-left" class="dock dock-overlay" aria-label="Movement touch controls">
-        <div class="pad-row pad-top">
-          <button class="tbtn jump" data-touch="jump" type="button" aria-label="Jump">
-            <span class="tbtn-ico">▲</span><span class="tbtn-lbl">JUMP</span>
-          </button>
-          <button class="tbtn crouch" data-touch="crouch" type="button" aria-label="Down or crouch">
-            <span class="tbtn-ico">▼</span><span class="tbtn-lbl">DOWN</span>
-          </button>
-        </div>
-        <div class="pad-row pad-bottom">
-          <button class="tbtn move" data-touch="left" type="button" aria-label="Move left">
-            <span class="tbtn-ico">◀</span>
-          </button>
-          <button class="tbtn move" data-touch="right" type="button" aria-label="Move right">
-            <span class="tbtn-ico">▶</span>
-          </button>
+      <!-- LEFT CLASSIC NES D-PAD (single connected cross) -->
+      <aside id="dock-left" class="dock nes-dock" aria-label="D-Pad movement and aim controller">
+        <div class="nes-shell nes-pad-shell">
+          <div id="dpad" class="dpad" role="application" aria-label="Directional Pad">
+            <div class="dpad-socket" aria-hidden="true"></div>
+            <div class="dpad-cross" aria-hidden="true">
+              <div class="dpad-arm dpad-h"></div>
+              <div class="dpad-arm dpad-v"></div>
+              <div class="dpad-center"></div>
+              <span class="dpad-dir dpad-up" data-dir="up">▲</span>
+              <span class="dpad-dir dpad-down" data-dir="down">▼</span>
+              <span class="dpad-dir dpad-left" data-dir="left">◀</span>
+              <span class="dpad-dir dpad-right" data-dir="right">▶</span>
+            </div>
+          </div>
+          <span class="nes-plate-label" aria-hidden="true">CONTROL</span>
         </div>
       </aside>
 
-      <!-- RIGHT INSIDE OVERLAY: SHOOT / BOMB / AIM UP / AUTO -->
-      <aside id="dock-right" class="dock dock-overlay" aria-label="Action touch controls">
-        <div class="pad-row pad-top">
-          <button class="tbtn aim" data-touch="up" type="button" aria-label="Aim up">
-            <span class="tbtn-ico">↑</span><span class="tbtn-lbl">AIM</span>
-          </button>
-          <button class="tbtn auto" data-touch="auto" type="button" aria-label="Toggle auto-fire">
-            <span class="tbtn-ico">⟳</span><span class="tbtn-lbl">AUTO</span>
-          </button>
-        </div>
-        <div class="pad-row pad-bottom">
-          <button class="tbtn special" data-touch="special" type="button" aria-label="Smart bomb">
-            <span class="tbtn-ico">✹</span><span class="tbtn-lbl">BOMB</span>
-          </button>
-          <button class="tbtn shoot" data-touch="shoot" type="button" aria-label="Shoot">
-            <span class="tbtn-ico">✦</span><span class="tbtn-lbl">SHOOT</span>
-          </button>
+      <!-- RIGHT CLASSIC NES ACTION PAD (A / B + AUTO + BOMB) -->
+      <aside id="dock-right" class="dock nes-dock" aria-label="Action buttons controller">
+        <div class="nes-shell nes-action-shell">
+          <div class="nes-util-row">
+            <button class="nes-pill nes-bomb" data-touch="special" type="button" aria-label="Smart bomb">
+              <span class="pill-cap" aria-hidden="true"></span>
+              <span class="pill-lbl">BOMB</span>
+            </button>
+            <button class="nes-auto" data-touch="auto" type="button" aria-pressed="false" aria-label="Toggle auto-fire">
+              <span class="auto-led" aria-hidden="true"></span>
+              <span class="auto-text">
+                <span class="auto-lbl">AUTO</span>
+                <span class="auto-state" id="auto-state">OFF</span>
+              </span>
+            </button>
+          </div>
+          <div class="nes-ab-row">
+            <div class="nes-ab-slot nes-slot-b">
+              <button class="nes-ab nes-b" data-touch="shoot" type="button" aria-label="B Shoot">
+                <span class="ab-letter">B</span>
+              </button>
+              <span class="ab-sub" aria-hidden="true">SHOOT</span>
+            </div>
+            <div class="nes-ab-slot nes-slot-a">
+              <button class="nes-ab nes-a" data-touch="jump" type="button" aria-label="A Jump">
+                <span class="ab-letter">A</span>
+              </button>
+              <span class="ab-sub" aria-hidden="true">JUMP</span>
+            </div>
+          </div>
         </div>
       </aside>
     </main>
@@ -275,7 +287,7 @@
     <!-- ============================== BOTTOM BAR ============================== -->
     <footer id="bottombar">
       <span class="hint-desktop">P1: ARROWS / WASD MOVE &amp; AIM · SPACE JUMP · J SHOOT · K SMART BOMB · ESC PAUSE</span>
-      <span class="hint-touch">TOUCH CONTROLS: INSIDE GAME CORNERS · ADJUST SIZE &amp; OPACITY IN SETTINGS</span>
+      <span class="hint-touch">NES PAD: D-PAD (MOVE·AIM·CROUCH) · B SHOOT · A JUMP · AUTO · BOMB</span>
     </footer>
   </div>
 
