@@ -167,11 +167,11 @@ export class InputManager {
     let dy = (e.clientY - cy) / maxR;
     const len = Math.hypot(dx, dy);
     if (len > 1) { dx /= len; dy /= len; }
-    // dead zone
-    const dz = 0.24;
+    // dead zone (kept low so touch feels responsive)
+    const dz = 0.15;
     const ax = Math.abs(dx) < dz ? 0 : dx;
     const ay = Math.abs(dy) < dz ? 0 : dy;
-    const T = 0.42;
+    const T = 0.3;
     this.touch.left = ax < -T;
     this.touch.right = ax > T;
     this.touch.up = ay < -T;
