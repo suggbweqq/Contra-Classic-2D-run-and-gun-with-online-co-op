@@ -294,7 +294,7 @@ export class AudioEngine {
     const dest = opts.dest || this.sfxGain;
     const osc = c.createOscillator();
     const g = c.createGain();
-    osc.type = type || 'square';
+    osc.type = type || 'triangle';
     osc.frequency.setValueAtTime(Math.max(20, freq), start);
     if (opts.slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.slideTo), start + dur);
     if (opts.vib) {
@@ -366,36 +366,37 @@ export class AudioEngine {
       case 'shoot': {
         const w = opts.w || 'rifle';
         if (w === 'machine') {
-          this.tone(rnd(520, 620), now, 0.055, 'square', 0.13, { slideTo: 220 });
-          this.noise(now, 0.035, 0.08, 'highpass', 2400);
+          this.tone(rnd(700, 900), now, 0.08, 'sawtooth', 0.13, { slideTo: 170 });
+          this.noise(now, 0.05, 0.1, 'highpass', 2400);
         } else if (w === 'spread') {
-          this.tone(300, now, 0.11, 'square', 0.15, { slideTo: 120 });
-          this.noise(now, 0.11, 0.16, 'bandpass', 900, 300, 0.7);
+          this.noise(now, 0.12, 0.2, 'bandpass', 900, 200, 0.8);
+          this.tone(320, now, 0.13, 'sawtooth', 0.13, { slideTo: 100 });
         } else if (w === 'laser') {
-          this.tone(rnd(1500, 1700), now, 0.13, 'sawtooth', 0.11, { slideTo: 480 });
-          this.tone(2400, now, 0.08, 'square', 0.05, { slideTo: 900 });
+          this.tone(rnd(1500, 1700), now, 0.12, 'sawtooth', 0.1, { slideTo: 500 });
+          this.tone(2400, now, 0.08, 'triangle', 0.05, { slideTo: 900 });
         } else if (w === 'fire') {
-          this.tone(180, now, 0.17, 'sawtooth', 0.16, { slideTo: 65 });
-          this.noise(now, 0.16, 0.14, 'lowpass', 900, 200, 0.6);
+          this.noise(now, 0.18, 0.22, 'lowpass', 900, 150, 0.7);
+          this.tone(180, now, 0.2, 'sawtooth', 0.16, { slideTo: 60 });
         } else {
-          this.tone(rnd(880, 980), now, 0.075, 'square', 0.115, { slideTo: 300 });
-          this.noise(now, 0.05, 0.09, 'highpass', 2000);
+          this.tone(rnd(880, 980), now, 0.09, 'triangle', 0.13, { slideTo: 280 });
+          this.noise(now, 0.05, 0.1, 'highpass', 2000);
         }
         break;
       }
-      case 'eshoot': this.tone(360, now, 0.06, 'square', 0.035, { slideTo: 210 }); break;
-      case 'jump': this.tone(260, now, 0.11, 'square', 0.09, { slideTo: 640 }); break;
-      case 'ehit': this.noise(now, 0.035, 0.09, 'highpass', 3000); this.tone(520, now, 0.03, 'square', 0.05, { slideTo: 300 }); break;
-      case 'hit': this.tone(200, now, 0.05, 'square', 0.07, { slideTo: 120 }); break;
+      case 'eshoot': this.tone(520, now, 0.07, 'sawtooth', 0.09, { slideTo: 180 }); break;
+      case 'jump': this.tone(300, now, 0.12, 'triangle', 0.1, { slideTo: 700 }); break;
+      case 'ehit': this.noise(now, 0.04, 0.1, 'highpass', 3000); this.tone(520, now, 0.05, 'triangle', 0.06, { slideTo: 260 }); break;
+      case 'hit': this.tone(180, now, 0.07, 'sine', 0.12, { slideTo: 60 }); break;
       case 'kill':
         this.noise(now, 0.2, 0.24, 'lowpass', 1700, 180, 0.8);
-        this.tone(320, now, 0.14, 'square', 0.1, { slideTo: 70 });
+        this.tone(320, now, 0.14, 'triangle', 0.12, { slideTo: 70 });
         break;
       case 'explode':
         this.noise(now, 0.42, 0.34, 'lowpass', 1100, 80, 0.8);
         this.tone(110, now, 0.32, 'sine', 0.26, { slideTo: 38 });
+        this.noise(now + 0.12, 0.28, 0.18, 'lowpass', 700, 50, 0.8);
         break;
-      case 'bossHit': this.tone(rnd(900, 1100), now, 0.045, 'square', 0.06, { slideTo: 500 }); break;
+      case 'bossHit': this.tone(rnd(900, 1100), now, 0.07, 'triangle', 0.1, { slideTo: 400 }); this.noise(now, 0.04, 0.07, 'highpass', 3000); break;
       case 'bossDown':
         this.noise(now, 0.8, 0.4, 'lowpass', 1400, 60, 0.9);
         this.tone(160, now, 0.65, 'sawtooth', 0.2, { slideTo: 35 });
@@ -404,21 +405,24 @@ export class AudioEngine {
         this.tone(420, now, 0.36, 'sawtooth', 0.2, { slideTo: 55 });
         this.noise(now, 0.3, 0.2, 'lowpass', 1400, 150, 0.7);
         break;
-      case 'hurt': this.tone(220, now, 0.16, 'square', 0.16, { slideTo: 90 }); break;
-      case 'respawn': this.tone(440, now, 0.18, 'square', 0.1, { slideTo: 1320 }); break;
+      case 'hurt': this.tone(220, now, 0.2, 'sawtooth', 0.16, { slideTo: 80 }); break;
+      case 'respawn':
+        this.tone(440, now, 0.1, 'triangle', 0.1);
+        this.tone(660, now + 0.09, 0.14, 'triangle', 0.1);
+        break;
       case 'pickup': {
         const notes = [660, 880, 1100];
-        notes.forEach((f, i) => this.tone(f, now + i * 0.055, 0.09, 'square', 0.14));
+        notes.forEach((f, i) => this.tone(f, now + i * 0.055, 0.1, 'triangle', 0.14));
         break;
       }
       case 'powerup': {
         const notes = [523, 659, 784, 1046, 1318];
-        notes.forEach((f, i) => { this.tone(f, now + i * 0.055, 0.1, 'square', 0.14); this.tone(f / 2, now + i * 0.055, 0.1, 'triangle', 0.1); });
+        notes.forEach((f, i) => { this.tone(f, now + i * 0.055, 0.1, 'triangle', 0.14); this.tone(f / 2, now + i * 0.055, 0.1, 'triangle', 0.1); });
         break;
       }
       case 'extraLife': {
         const notes = [784, 988, 1175, 1568];
-        notes.forEach((f, i) => this.tone(f, now + i * 0.08, 0.13, 'square', 0.15));
+        notes.forEach((f, i) => this.tone(f, now + i * 0.08, 0.13, 'triangle', 0.14));
         break;
       }
       case 'bomb':
@@ -428,22 +432,26 @@ export class AudioEngine {
         break;
       case 'warning': {
         for (let i = 0; i < 4; i++) {
-          this.tone(i % 2 ? 466 : 622, now + i * 0.2, 0.18, 'square', 0.13);
-          this.tone(i % 2 ? 233 : 311, now + i * 0.2, 0.18, 'sawtooth', 0.06);
+          this.tone(i % 2 ? 466 : 622, now + i * 0.2, 0.2, 'triangle', 0.12);
+          this.tone(i % 2 ? 233 : 311, now + i * 0.2, 0.2, 'triangle', 0.07);
         }
         break;
       }
-      case 'podIncoming': this.tone(500, now, 0.3, 'triangle', 0.09, { slideTo: 1000 }); break;
+      case 'podIncoming': this.tone(500, now, 0.3, 'triangle', 0.1, { slideTo: 1000 }); break;
       case 'stageClear': {
         const notes = [523, 659, 784, 1046, 784, 1046, 1318];
         const gaps = [0, 0.11, 0.22, 0.33, 0.5, 0.61, 0.72];
-        notes.forEach((f, i) => this.tone(f, now + gaps[i], 0.18, 'square', 0.16));
+        notes.forEach((f, i) => this.tone(f, now + gaps[i], 0.18, 'triangle', 0.16));
         break;
       }
-      case 'click': this.tone(720, now, 0.045, 'square', 0.08, { slideTo: 900 }); break;
-      case 'back': this.tone(500, now, 0.06, 'square', 0.07, { slideTo: 320 }); break;
-      case 'spawn': this.tone(360, now, 0.12, 'triangle', 0.07, { slideTo: 720 }); break;
-      case 'shield': this.tone(900, now, 0.25, 'sine', 0.08, { slideTo: 1400 }); break;
+      case 'click': this.tone(720, now, 0.05, 'triangle', 0.1, { slideTo: 900 }); break;
+      case 'back': this.tone(500, now, 0.08, 'triangle', 0.09, { slideTo: 320 }); break;
+      case 'spawn': this.tone(360, now, 0.12, 'triangle', 0.09, { slideTo: 720 }); break;
+      case 'shield': {
+        this.tone(900, now, 0.25, 'sine', 0.08, { slideTo: 1400 });
+        this.tone(1400, now + 0.125, 0.2, 'sine', 0.08, { slideTo: 900 });
+        break;
+      }
       default: break;
     }
   }

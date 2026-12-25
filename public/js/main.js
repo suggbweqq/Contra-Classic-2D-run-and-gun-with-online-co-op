@@ -228,6 +228,15 @@ function layout() {
   // Overlay typography scales like canvas pixels; clamp so phone screens stay legible.
   const u = Math.max(0.86, Math.min(4.2, w / 480));
   el.frame.style.setProperty('--u', u.toFixed(4) + 'px');
+  // Grow the canvas backing store to the frame so the game fills the screen crisply.
+  // The renderer draws in logical 480x270 coords; scale the context so they map 1:1.
+  const k = w / VIEW_W;
+  if (el.canvas) {
+    el.canvas.width = Math.max(1, Math.round(w));
+    el.canvas.height = Math.max(1, Math.round(hgt));
+    const ctx = el.canvas.getContext('2d');
+    if (ctx) ctx.setTransform(k, 0, 0, k, 0, 0);
+  }
 }
 function scheduleLayout() {
   if (layoutRaf) return;
@@ -245,6 +254,10 @@ function setScreen(name) {
   el.body.classList.toggle('paused-bg', pausedLocal && audioReturn === 'pause' && name === 'sound');
   input.setEnabled(name === 'game');
   scheduleLayout();
+  // On the game screen, fill the whole screen with the game (fullscreen).
+  if (name === 'game' && !document.fullscreenElement && !document.webkitFullscreenElement) {
+    toggleFullscreen();
+  }
 }
 
 // ---------------------------------------------------------------- net helpers
